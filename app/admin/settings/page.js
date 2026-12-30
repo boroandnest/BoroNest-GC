@@ -60,20 +60,16 @@ export default function SiteSettingsPage() {
         <Card className="mt-6">
           <CardHeader>
             <CardTitle className="text-base">Homepage track record</CardTitle>
-            <CardDescription>The three "Ledger" figures on the homepage. Leave as-is to keep today's copy.</CardDescription>
+            <CardDescription>The two "Ledger" figures on the homepage. Only publish figures you can back up.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
-              <Label htmlFor="ledgerProjects">Projects delivered</Label>
-              <Input id="ledgerProjects" value={form.ledgerProjects || ''} onChange={e => set('ledgerProjects', e.target.value)} placeholder="50+" maxLength={40} />
-            </div>
-            <div>
-              <Label htmlFor="ledgerOverruns">Cost overruns (GMP) — or overage absorbed</Label>
-              <Input id="ledgerOverruns" value={form.ledgerOverruns || ''} onChange={e => set('ledgerOverruns', e.target.value)} placeholder="$0" maxLength={40} />
+              <Label htmlFor="ledgerProjects60k">Projects over $60K delivered</Label>
+              <Input id="ledgerProjects60k" value={form.ledgerProjects60k || ''} onChange={e => set('ledgerProjects60k', e.target.value)} placeholder="35+" maxLength={40} />
             </div>
             <div>
               <Label htmlFor="ledgerTurnaround">Sub payment turnaround</Label>
-              <Input id="ledgerTurnaround" value={form.ledgerTurnaround || ''} onChange={e => set('ledgerTurnaround', e.target.value)} placeholder="48hr" maxLength={40} />
+              <Input id="ledgerTurnaround" value={form.ledgerTurnaround || ''} onChange={e => set('ledgerTurnaround', e.target.value)} placeholder="72hr" maxLength={40} />
             </div>
           </CardContent>
         </Card>

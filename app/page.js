@@ -315,7 +315,7 @@ function LedgerProof() {
   // Admin-editable (app/admin/settings) via /api/settings/homepage. These
   // defaults match what shipped before that existed, so nothing changes
   // on the live page until someone actually edits a value there.
-  const [stats, setStats] = useState({ ledgerProjects: '50+', ledgerOverruns: '$0', ledgerTurnaround: '48hr' });
+  const [stats, setStats] = useState({ ledgerProjects60k: '35+', ledgerTurnaround: '72hr' });
   useEffect(() => {
     fetch('/api/settings/homepage')
       .then(r => (r.ok ? r.json() : null))
@@ -328,9 +328,8 @@ function LedgerProof() {
       <div className="container">
         <div className="rounded-2xl border border-[var(--d-hair)] bg-[var(--d-forest-2)] p-8">
           <div className="text-xs uppercase tracking-[0.2em] text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>The Ledger</div>
-          <div className="mt-6 grid gap-8 sm:grid-cols-3">
-            <Ledger value={stats.ledgerProjects} label="Projects Delivered" />
-            <Ledger value={stats.ledgerOverruns} label="Cost Overruns (GMP)" />
+          <div className="mt-6 grid gap-8 sm:grid-cols-2">
+            <Ledger value={stats.ledgerProjects60k} label="Projects Over $60K Delivered" />
             <Ledger value={stats.ledgerTurnaround} label="Sub Payment Turnaround" />
           </div>
 

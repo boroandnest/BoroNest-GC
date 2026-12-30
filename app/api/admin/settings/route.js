@@ -16,7 +16,7 @@ export const PUT = route(async ({ request, user }) => {
   const body = await readJson(request);
   const patch = {};
 
-  for (const key of ['ledgerProjects', 'ledgerOverruns', 'ledgerTurnaround']) {
+  for (const key of ['ledgerProjects60k', 'ledgerTurnaround']) {
     if (key in body) patch[key] = str(body[key], 40);
   }
 
