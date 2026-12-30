@@ -1,6 +1,7 @@
 import { route, json } from '@/lib/api';
 import { getPublishedCard } from '@/lib/quote/store';
 import { toMoneyString } from '@/lib/money';
+import { applyTierCopy } from '@/lib/quote/tier-copy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,9 +19,10 @@ export const GET = route(async () => {
     concepts: card.concepts.map(c => ({ conceptKey: c.conceptKey, label: c.label, isFnb: c.isFnb, defaultModel: c.defaultModel })),
     // Public tier info for the pricing page and the /quote tier selector —
     // fee basis and inclusions only, nothing staff-only.
-    serviceTiers: (card.serviceTiers || []).map(t => ({
+    // Descriptive copy comes from lib/quote/tier-copy.js; pricing from the card.
+    serviceTiers: (card.serviceTiers || []).map(applyTierCopy).map(t => ({
       key: t.key, name: t.name, tierLabel: t.tierLabel, featured: t.featured, feeLabel: t.feeLabel,
-      inclusions: t.inclusions, exclusions: t.exclusions, forWho: t.forWho, commitment: t.commitment,
+      inclusions: t.inclusions, exclusions: t.exclusions, forWho: t.forWho, commitment: t.commitment, bestFor: t.bestFor,
       addOns: (t.addOns || []).map(a => ({
         label: a.label, atCost: a.atCost,
         amountLo: a.amountLo ? toMoneyString(a.amountLo) : null,

@@ -25,7 +25,7 @@ const TERMS = [
   { q: 'How is contingency handled?', a: 'A contingency line of 10-15% is carried on top of the subtotal (construction plus any required add-ons) in every published range — a reserve against risk, not a markup.' },
   { q: 'How does billing work?', a: 'Milestone-based: 10% at mobilization, 30% at rough-in, 30% at substantial completion of trades, 25% at finishes/inspection, and the final 5% at closeout once punch list items are cleared.' },
   { q: 'Is there a schedule commitment?', a: 'Yes — projects carry a schedule commitment of 0.1% of GMP per day late, capped at 5% of GMP, for delays within our control. Permitting delays, concealed conditions, and client-driven changes are excluded.' },
-  { q: 'What’s never included in a build package?', a: 'Kitchen equipment and FF&E, architect/engineer fees, permit fees themselves, and landlord-imposed charges. These are called out again on your specific quote once you run the calculator.' }
+  { q: 'What’s never included in a build package?', a: 'The appliances, furniture, fixtures and commercial kitchen equipment themselves (Turnkey coordinates buying them), architect/engineer fees, permit and board fees themselves, and charges set by your landlord or building. These are called out again on your specific quote once you run the calculator.' }
 ];
 
 export default function PricingPage() {
@@ -46,7 +46,7 @@ export default function PricingPage() {
               Pick how much we carry for you.
             </h1>
             <p className="mt-4 text-[var(--d-mist)]">
-              Every package is delivered under one Guaranteed Maximum Price. The difference is how much of the path to opening day — filing, design, procurement — sits inside that one contract with us.
+              Apartment, house or storefront, every package is delivered under one Guaranteed Maximum Price. The difference is how much of the path to move-in or opening day (board approvals, filing, design, procurement) sits inside that one contract with us.
             </p>
           </div>
 
@@ -114,6 +114,8 @@ function TierCard({ tier }) {
 
       <p className="mt-4 text-xs text-[var(--d-mist)]">{tier.forWho}</p>
 
+      {tier.bestFor?.length > 0 && <BestFor items={tier.bestFor} />}
+
       <ul className="mt-4 flex-1 space-y-2">
         {tier.inclusions.map(i => (
           <li key={i} className="flex items-start gap-2 text-sm">
@@ -153,6 +155,19 @@ function TierCard({ tier }) {
   );
 }
 
+function BestFor({ items }) {
+  return (
+    <div className="mt-4">
+      <div className="text-[10px] uppercase tracking-widest text-[var(--d-sage)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>Best for</div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {items.map(i => (
+          <span key={i} className="rounded-full border border-[var(--d-hair)] bg-[var(--d-forest)] px-2.5 py-1 text-[11px] text-[var(--d-ivory)]">{i}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function CustomCard() {
   return (
     <div className="flex flex-col rounded-xl border border-dashed border-[var(--d-hair)] bg-[var(--d-forest-2)] p-6">
@@ -160,10 +175,13 @@ function CustomCard() {
       <div className="mt-2 text-xl font-bold" style={{ fontFamily: 'var(--font-archivo)' }}>Custom Package</div>
       <div className="text-xs text-[var(--d-sage)]">Scoped with you, not off a menu</div>
 
-      <p className="mt-4 text-sm text-[var(--d-mist)]">
-        Multi-site rollouts, franchise prototypes, or a scope that doesn’t fit a fixed tier — tell us what you’re building and we’ll put a package around it.
+      <p className="mt-4 text-xs text-[var(--d-mist)]">
+        Whole-house renovations, multi-unit turnovers, franchise rollouts, or any scope that doesn’t fit a fixed tier. Tell us what you’re building and we’ll put a package around it.
       </p>
+      <BestFor items={['Whole-house renovations', 'Landlords & investors', 'Multi-site brands']} />
       <ul className="mt-4 flex-1 space-y-2 text-sm text-[var(--d-mist)]">
+        <li className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--d-brick-lo)' }} /><span>Brownstone + townhouse gut renovations</span></li>
+        <li className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--d-brick-lo)' }} /><span>Multi-unit turnovers for landlords + property managers</span></li>
         <li className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--d-brick-lo)' }} /><span>Franchise Rollout / Prototype Cost Book</span></li>
         <li className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--d-brick-lo)' }} /><span>Multi-site comparison (up to 3 sites)</span></li>
         <li className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--d-brick-lo)' }} /><span>Compliance-only scopes (LL11/FISP, LL97, HPD violations)</span></li>
