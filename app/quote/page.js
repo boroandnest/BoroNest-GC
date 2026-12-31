@@ -18,6 +18,7 @@ import { ImagePlus, Loader2, Trash2, Upload } from 'lucide-react';
 import { formatMoney } from '@/lib/format';
 import FileDrop from '@/components/brand/file-drop';
 import FloorplanPicker from '@/components/brand/floorplan-picker';
+import PropertyLookup from '@/components/brand/property-lookup';
 import Receipt from '@/components/brand/receipt';
 import { useImageUpload } from '@/hooks/use-image-upload';
 import { BUILDING_ERAS, layoutOf } from '@/lib/quote/layouts';
@@ -95,6 +96,8 @@ function Quote() {
   const [captured, setCaptured] = useState(null);
   const [contact, setContact] = useState({ contactName: '', contactEmail: '', contactPhone: '', company: '', leaseStatus: '', targetOpen: '' });
   const [layoutKey, setLayoutKey] = useState(null);
+  const [property, setProperty] = useState(null); // { id, listing, address } from /api/quote/property
+  const [usePropertyPhotos, setUsePropertyPhotos] = useState(true);
   const [buildingEra, setBuildingEra] = useState('');
   const [uploads, setUploads] = useState([]); // { id, name, size, type, purpose, status, progress, error, serverId, file }
   const [wantsRendering, setWantsRendering] = useState(false);
@@ -176,6 +179,7 @@ function Quote() {
       body: JSON.stringify({
         ...form, sqft: perProject ? undefined : Number(form.sqft), floors: form.floors || undefined, rateCardVersion: quote.rateCardVersion, ...contact,
         layoutKey: segment === 'residential' ? layoutKey : null, buildingEra: buildingEra || null, attachmentIds,
+        propertyLookupId: property?.id || null, usePropertyPhotos,
         wantsComparison: quotesHeld.length > 0, wantsRendering, renderingNotes: wantsRendering ? renderingNotes : ''
       })
     });
@@ -212,6 +216,7 @@ function Quote() {
     const sentQuotes = (captured.attachments || []).filter(a => a.purpose === 'competing_quote');
     const items = [
       { id: 'pkg', name: concept?.label || 'Your project', description: r?.serviceTier?.name || (r?.priceBasis === 'project' ? 'All-in package' : `${Number(form.sqft).toLocaleString()} sf · ${form.borough === 'manhattan' ? 'Manhattan' : 'Outer borough'}`), display: r?.noPublishedBand ? 'Case by case' : range(r) },
+      ...(captured.property ? [{ id: 'property', name: 'Property you are buying', description: captured.property.address, display: captured.property.usePhotos && captured.property.photos ? `${captured.property.photos} photos` : 'Noted' }] : []),
       ...(layout ? [{ id: 'layout', name: `Layout: ${layout.label}`, description: layout.sqft, display: 'Noted' }] : []),
       ...(captured.buildingEra ? [{ id: 'era', name: `Building: ${BUILDING_ERAS[captured.buildingEra]}`, display: 'Noted' }] : []),
       ...sentPlans.map((a, i) => ({ id: `plan${i}`, name: 'Quote on your floorplan', description: a.filename, display: 'Received' })),
@@ -374,6 +379,9 @@ function Quote() {
 
               <FormSection n="3" label="Plans, quotes + renderings">
                 <p className="mb-5 text-sm text-[var(--d-mist)]">All optional. A floorplan gets you a tighter number; a quote you're holding gets a free side-by-side comparison.</p>
+                <div className="mb-6">
+                  <PropertyLookup value={property} onChange={setProperty} usePhotos={usePropertyPhotos} onUsePhotos={setUsePropertyPhotos} />
+                </div>
                 {segment === 'residential' && <>
                   <FieldLabel>Which layout is closest to yours?</FieldLabel>
                   <FloorplanPicker value={layoutKey} onChange={setLayoutKey} />

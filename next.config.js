@@ -39,7 +39,7 @@ const nextConfig = {
       // why — Emergent's preview iframe). Tighten to a blocking CSP once a
       // report period confirms nothing legitimate trips it.
       { key: "Content-Security-Policy-Report-Only",
-        value: "default-src 'self'; img-src 'self' data: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self';" },
+        value: "default-src 'self'; img-src 'self' data: blob: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self';" },
     ];
     const rules = [
       { source: "/(.*)", headers: security },

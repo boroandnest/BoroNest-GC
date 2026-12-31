@@ -68,6 +68,11 @@ export const POST = route(async ({ request }) => {
   const attachments = found.filter(a => a.purpose !== 'floorplan' || seenPlans++ < allowance.floorplansLeft);
   const keptPlans = attachments.filter(a => a.purpose === 'floorplan').length;
   const droppedPlans = found.filter(a => a.purpose === 'floorplan').length - keptPlans;
+  // A listing the buyer looked up on the price guide, kept on the quote so
+  // staff can price from its photos and floorplan.
+  const lookupId = typeof body.propertyLookupId === 'string' && /^[0-9a-f-]{36}$/i.test(body.propertyLookupId) ? body.propertyLookupId : null;
+  const lookup = lookupId ? await (await getCollection('property_lookups')).findOne({ id: lookupId }, { projection: { _id: 0 } }) : null;
+  const property = lookup ? { lookupId, typedAddress: lookup.address, listing: lookup.listing || null, usePhotos: body.usePropertyPhotos !== false } : null;
   const holdingCompetingBid = !!body.holdingCompetingBid || attachments.some(a => a.purpose === 'competing_quote');
 
   let result;
@@ -98,6 +103,7 @@ export const POST = route(async ({ request }) => {
     source: str(body.source, 60) || 'organic',
     cta, holdingCompetingBid, multiUnit: !!body.multiUnit,
     layoutKey: extras.layoutKey, buildingEra: extras.buildingEra,
+    property,
     attachments: attachments.map(a => ({ id: a.id, purpose: a.purpose, filename: a.filename, size: a.size, type: a.type })),
     wantsComparison: extras.wantsComparison || attachments.some(a => a.purpose === 'competing_quote'),
     rendering: extras.wantsRendering
@@ -131,6 +137,7 @@ export const POST = route(async ({ request }) => {
     attachments: doc.attachments.map(a => ({ purpose: a.purpose, filename: a.filename })),
     rendering: doc.rendering ? { free: doc.rendering.free, consultation: doc.rendering.consultation } : null,
     layoutKey: doc.layoutKey, buildingEra: doc.buildingEra,
+    property: property ? { address: property.listing?.address || property.typedAddress, photos: property.listing?.photos?.length || 0, usePhotos: property.usePhotos } : null,
     floorplansDropped: droppedPlans, floorplansLeft: Math.max(0, allowance.floorplansLeft - keptPlans)
   }, 201);
 });

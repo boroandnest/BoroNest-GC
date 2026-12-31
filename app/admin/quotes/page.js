@@ -106,6 +106,7 @@ export default function QuoteRequestsPage() {
                       <Tag>{STATUS_LABELS[x.status] || x.status}</Tag>
                       {x.rendering?.requested && <Tag tone="brick">Rendering · {RENDER_LABELS[x.rendering.status] || 'Requested'}</Tag>}
                       {x.attachments?.length > 0 && <Tag>{x.attachments.length} file{x.attachments.length > 1 ? 's' : ''}</Tag>}
+                      {x.property && <Tag tone="brick">Buying</Tag>}
                       {x.layoutKey && <Tag>{layoutOf(x.layoutKey)?.label}</Tag>}
                       {followUpState(x) && <Tag tone={followUpState(x).tone}>{followUpState(x).label}</Tag>}
                     </div>
@@ -157,10 +158,40 @@ function FollowUp({ q, onPatch }) {
   );
 }
 
+function PropertyPanel({ p }) {
+  const l = p.listing;
+  const money = n => (n ? formatMoney(n, { cents: false }) : null);
+  return (
+    <section className="rounded-xl border-2 border-[var(--d-ivory)]/25 bg-[var(--d-forest-2)] p-5">
+      <h3 className="text-sm font-semibold">Property they are thinking of buying{p.usePhotos ? '' : ' (asked us not to use the photos)'}</h3>
+      {!l ? (
+        <p className="mt-2 text-sm text-[var(--d-mist)]">No listing found for “{p.typedAddress}”. Ask the client for the listing link or floorplan.</p>
+      ) : (
+        <>
+          <div className="mt-2 text-sm">{l.address}</div>
+          <div className="text-xs text-muted-foreground">{[money(l.price), l.beds != null && `${l.beds} bd`, l.baths != null && `${l.baths} ba`, l.sqft && `${Number(l.sqft).toLocaleString()} sf`, l.homeType, l.status].filter(Boolean).join(' · ')}</div>
+          {l.url && <a href={l.url} target="_blank" rel="noreferrer noopener" className="mt-1 inline-block text-xs underline">Open the listing</a>}
+          {l.photos?.length > 0 && (
+            <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {l.photos.map(src => (
+                <a key={src} href={src} target="_blank" rel="noreferrer noopener" className="block aspect-[4/3] overflow-hidden rounded-md border border-[var(--d-hair)]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                </a>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 function Detail({ q, onPatch }) {
   const layout = layoutOf(q.layoutKey);
   const items = [
     { id: 'pkg', name: titleCase(q.conceptKey) || 'Project', description: [q.serviceTierKey, q.sqft ? `${Number(q.sqft).toLocaleString()} sf` : null, q.borough === 'manhattan' ? 'Manhattan' : q.borough === 'outer' ? 'Outer borough' : null].filter(Boolean).join(' · '), display: range(q.result) },
+    ...(q.property ? [{ id: 'property', name: 'Property they are buying', description: q.property.listing?.address || q.property.typedAddress, display: q.property.listing?.photos?.length ? `${q.property.listing.photos.length} photos` : 'Not found' }] : []),
     ...(layout ? [{ id: 'layout', name: `Layout: ${layout.label}`, description: layout.sqft, display: 'Noted' }] : []),
     ...(q.buildingEra ? [{ id: 'era', name: `Building: ${BUILDING_ERAS[q.buildingEra]}`, display: 'Noted' }] : []),
     ...(q.attachments || []).map(a => ({ id: a.id, name: ATTACHMENT_PURPOSES[a.purpose] || 'File', description: a.filename, display: a.purpose === 'competing_quote' ? 'Compare' : 'Received' })),
@@ -192,6 +223,8 @@ function Detail({ q, onPatch }) {
         </section>
 
         <FollowUp q={q} onPatch={onPatch} />
+
+        {q.property && <PropertyPanel p={q.property} />}
 
         {layout && (
           <section className="rounded-xl border-2 border-[var(--d-ivory)]/25 bg-[var(--d-forest-2)] p-5">
