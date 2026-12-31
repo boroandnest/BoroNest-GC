@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import SiteNav from '@/components/site-nav';
@@ -15,6 +15,7 @@ import { motion } from 'framer-motion';
 import { formatMoney, formatQty } from '@/lib/format';
 import CoStatus from '@/components/co-status';
 import DensityCard from '@/components/density-card';
+import { DOC_TYPES, DOC_GROUPS, BUILDING_KINDS, FILINGS, checklist, docType, typeOf } from '@/lib/documents/catalog';
 
 const PHASES = ['Discovery', 'Design', 'Permitting', 'Procurement', 'Construction', 'Punch List', 'Close-Out'];
 
@@ -253,7 +254,7 @@ export default function ProjectHub() {
           )}
 
           <TabsContent value="documents" className="mt-6">
-            <DocumentsView projectId={p.id} documents={documents} onRefresh={load} />
+            <DocumentsView project={p} documents={documents} onRefresh={load} canReview={isStaff || viewerRole === 'bn_team'} />
           </TabsContent>
 
           <TabsContent value="photos" className="mt-6">
@@ -480,12 +481,32 @@ function ScopeView({ projectId, isStaff, parties = [] }) {
   );
 }
 
-function DocumentsView({ projectId, documents, onRefresh }) {
-  const [uploading, setUploading] = useState(false);
-  const [category, setCategory] = useState('Contracts');
-  const fileRef = useRef(null);
+const REVIEW_PILL = {
+  missing: { label: 'Missing', cls: 'border-[hsl(16_79%_75%)] text-[hsl(16_79%_75%)]' },
+  received: { label: 'Received', cls: 'border-[hsl(40_38%_94%/0.7)] text-[var(--d-ivory)]' },
+  needs_changes: { label: 'Needs changes', cls: 'border-[#E8C46A] text-[#E8C46A]' },
+  approved: { label: 'Approved', cls: 'border-[#7FD1A8] text-[#7FD1A8]' }
+};
+const FROM_LABEL = { client: 'From you / your building', bn: 'From Boro & Nest', either: 'Either side' };
 
-  const cats = ['Contracts', 'Permits', 'Drawings', 'Photos', 'Change Orders', 'Invoices'];
+function ReviewPill({ status }) {
+  const s = REVIEW_PILL[status] || REVIEW_PILL.received;
+  return <span className={`inline-flex shrink-0 items-center rounded-full border-2 px-2 py-0.5 text-[11px] font-medium ${s.cls}`}>{s.label}</span>;
+}
+
+function DocumentsView({ project, documents, onRefresh, canReview }) {
+  const projectId = project.id;
+  const [uploading, setUploading] = useState(false);
+  const [docTypeKey, setDocTypeKey] = useState('contract');
+  const fileRef = useRef(null);
+  const list = useMemo(() => checklist(project, documents), [project, documents]);
+  const done = list.filter(r => r.status === 'approved').length;
+  const isInvoiceAllowed = true; // server enforces invoice upload rights
+
+  function pick(key) {
+    setDocTypeKey(key);
+    setTimeout(() => fileRef.current?.click(), 0);
+  }
 
   async function handleFile(e) {
     const file = e.target.files?.[0];
@@ -495,53 +516,140 @@ function DocumentsView({ projectId, documents, onRefresh }) {
     const form = new FormData();
     form.append('file', file);
     form.append('projectId', projectId);
-    form.append('category', category);
+    form.append('docType', docTypeKey);
     form.append('kind', 'document');
     const res = await fetch('/api/upload', { method: 'POST', body: form });
     setUploading(false);
     if (fileRef.current) fileRef.current.value = '';
-    if (res.ok) { toast.success('Document uploaded'); onRefresh(); }
+    if (res.ok) { toast.success(`${docType(docTypeKey)?.label || 'Document'} uploaded`); onRefresh(); }
     else { const d = await res.json().catch(() => ({})); toast.error(d.error || 'Upload failed'); }
   }
 
+  async function setProjectField(patch) {
+    const res = await fetch(`/api/projects/${projectId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+    if (res.ok) onRefresh(); else { const d = await res.json().catch(() => ({})); toast.error(d.error || 'Could not save'); }
+  }
+
+  async function review(docId, reviewStatus) {
+    let reviewNote = '';
+    if (reviewStatus === 'needs_changes') {
+      reviewNote = prompt('What needs to change? Everyone on the project will see this.') || '';
+    }
+    const res = await fetch(`/api/projects/${projectId}/documents/${docId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewStatus, reviewNote }) });
+    if (res.ok) { toast.success(reviewStatus === 'approved' ? 'Marked approved' : reviewStatus === 'needs_changes' ? 'Marked needs changes' : 'Marked received'); onRefresh(); }
+    else { const d = await res.json().catch(() => ({})); toast.error(d.error || 'Could not update'); }
+  }
+
+  const groups = DOC_GROUPS.map(g => ({ g, items: documents.filter(d => typeOf(d).group === g) })).filter(x => x.items.length);
+
   return (
     <div className="space-y-6">
+      <input ref={fileRef} type="file" accept=".pdf,.png,.jpg,.jpeg,.dwg,.doc,.docx,.xls,.xlsx" onChange={handleFile} className="hidden" />
+
       <Card>
-        <CardHeader><CardTitle className="text-base">Upload document</CardTitle><CardDescription>PDF, PNG, JPG, DWG · Max 25 MB</CardDescription></CardHeader>
+        <CardHeader>
+          <CardTitle className="text-base">What the building and DOB need</CardTitle>
+          <CardDescription>
+            Co-ops and condos ask for an alteration agreement and their insurance (COI) requirements before work starts. Most kitchen, bath and gut renovations file with the DOB as an ALT-2. If the work changes the apartment's use, exits or occupancy, it's an ALT-1.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <div className="mb-1 text-xs text-muted-foreground">Building</div>
+              {canReview ? (
+                <select aria-label="Building type" value={project.buildingKind || ''} onChange={e => setProjectField({ buildingKind: e.target.value })} className="h-9 w-full px-2 text-sm">
+                  <option value="" disabled>Choose building type</option>
+                  {Object.entries(BUILDING_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              ) : <div className="text-sm font-medium">{BUILDING_KINDS[project.buildingKind] || 'Not set yet'}</div>}
+            </div>
+            <div>
+              <div className="mb-1 text-xs text-muted-foreground">DOB filing</div>
+              {canReview ? (
+                <select aria-label="DOB filing" value={project.filing || ''} onChange={e => setProjectField({ filing: e.target.value })} className="h-9 w-full px-2 text-sm">
+                  <option value="" disabled>Choose filing</option>
+                  {Object.entries(FILINGS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              ) : <div className="text-sm font-medium">{FILINGS[project.filing] || 'Not set yet'}</div>}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>{done} of {list.length} approved</span>
+            {!project.buildingKind && <span>Set the building type to see the co-op / condo paperwork.</span>}
+          </div>
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {list.map(r => (
+              <li key={r.key} className="flex flex-wrap items-center gap-3 p-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium">{r.type.label}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {FROM_LABEL[r.type.from]}{r.document ? ` · ${r.document.name}` : ''}
+                    {r.document?.reviewStatus === 'needs_changes' && r.document.reviewNote ? ` · “${r.document.reviewNote}”` : ''}
+                  </div>
+                  {r.type.help && r.status === 'missing' && <div className="mt-1 text-xs text-muted-foreground">{r.type.help}</div>}
+                </div>
+                <ReviewPill status={r.status} />
+                <Button size="sm" variant="outline" disabled={uploading} onClick={() => pick(r.key)}>
+                  {uploading && docTypeKey === r.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Plus className="mr-1 h-4 w-4" />{r.status === 'missing' ? 'Upload' : 'Add version'}</>}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">Upload any document</CardTitle><CardDescription>PDF, PNG, JPG, DWG, Word, Excel · Max 25 MB</CardDescription></CardHeader>
         <CardContent>
           <div className="flex flex-wrap items-center gap-3">
-            <select value={category} onChange={e => setCategory(e.target.value)} className="rounded-md border border-border bg-background px-3 py-2 text-sm">
-              {cats.map(c => <option key={c}>{c}</option>)}
+            <select aria-label="Document type" value={docTypeKey} onChange={e => setDocTypeKey(e.target.value)} className="h-9 min-w-[260px] px-2 text-sm">
+              {DOC_GROUPS.map(g => (
+                <optgroup key={g} label={g}>
+                  {DOC_TYPES.filter(t => t.group === g && (isInvoiceAllowed || t.key !== 'invoice')).map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
+                </optgroup>
+              ))}
             </select>
-            <label className={`inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
-              <input ref={fileRef} type="file" accept=".pdf,.png,.jpg,.jpeg,.dwg,.doc,.docx,.xls,.xlsx" onChange={handleFile} className="hidden" />
-              {uploading ? <><Loader2 className="h-4 w-4 animate-spin" /> Uploading…</> : <><Plus className="h-4 w-4" /> Choose file</>}
-            </label>
+            <Button disabled={uploading} onClick={() => fileRef.current?.click()}>
+              {uploading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Uploading…</> : <><Plus className="mr-2 h-4 w-4" /> Choose file</>}
+            </Button>
           </div>
         </CardContent>
       </Card>
 
-      {cats.map(cat => {
-        const items = documents.filter(d => d.category === cat);
-        if (items.length === 0) return null;
-        return (
-          <Card key={cat}>
-            <CardHeader><CardTitle className="text-sm uppercase tracking-widest text-muted-foreground">{cat}</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {items.map(d => (
-                <div key={d.id} className="flex items-center justify-between rounded-lg border border-border p-3 text-sm">
-                  <div className="flex items-center gap-3"><FileText className="h-4 w-4 text-primary" /><div><div className="font-medium">{d.name}</div><div className="text-xs text-muted-foreground">{d.uploadedBy} · {d.size} · {new Date(d.uploadedAt).toLocaleDateString()}</div></div></div>
-                  {d.url ? (
-                    <a href={d.url} target="_blank" rel="noopener noreferrer"><Button size="sm" variant="ghost">Download</Button></a>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">File not uploaded yet</span>
-                  )}
+      {groups.map(({ g, items }) => (
+        <Card key={g}>
+          <CardHeader><CardTitle className="text-sm uppercase tracking-widest text-muted-foreground">{g}</CardTitle></CardHeader>
+          <CardContent className="space-y-2">
+            {items.map(d => (
+              <div key={d.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3 text-sm">
+                <FileText className="h-4 w-4 shrink-0 text-primary" />
+                <div className="min-w-0 flex-1">
+                  <div className="break-words font-medium">{d.name}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {typeOf(d).label} · {d.uploadedBy} · {d.size} · {new Date(d.uploadedAt).toLocaleDateString()}
+                    {d.reviewNote ? ` · “${d.reviewNote}”` : ''}
+                  </div>
                 </div>
-              ))}
-            </CardContent>
-          </Card>
-        );
-      })}
+                <ReviewPill status={d.reviewStatus || 'received'} />
+                {canReview && (
+                  <select aria-label={`Review ${d.name}`} value={d.reviewStatus || 'received'} onChange={e => review(d.id, e.target.value)} className="h-8 px-2 text-xs">
+                    <option value="received">Received</option>
+                    <option value="approved">Approved</option>
+                    <option value="needs_changes">Needs changes</option>
+                  </select>
+                )}
+                {d.url ? (
+                  <a href={d.url} target="_blank" rel="noopener noreferrer"><Button size="sm" variant="ghost">Download</Button></a>
+                ) : (
+                  <span className="text-xs text-muted-foreground">File not uploaded yet</span>
+                )}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ))}
     </div>
   );
 }

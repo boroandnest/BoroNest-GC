@@ -11,6 +11,7 @@ import {
   isStaff, isStaffVerified, isTeam, isInternal, isVerified, rateLimit, clientIp, loginRateLimited, totpRateLimited,
   STAFF_ROLE, REVIEWED_ROLES, TEAM_ROLE, TEAM_TITLES, USERNAME_PREFIX, starterPassword, canPullMaterials
 } from '@/lib/auth';
+import { docType as docTypeOf, BUILDING_KINDS, FILINGS } from '@/lib/documents/catalog';
 import { generateTotpSecret, totpUri, verifyTotpCode } from '@/lib/totp';
 import { bootstrap } from '@/lib/server/bootstrap';
 import { resolveAccess, logEvent } from '@/lib/access';
@@ -543,7 +544,7 @@ async function handle(request, method) {
         // Team members may move a project along (phase, schedule, % complete) but
         // never touch money, the client or the project's identity.
         if (team) {
-          const allowed = ['phase', 'softOpen', 'targetCo', 'percentComplete'];
+          const allowed = ['phase', 'softOpen', 'targetCo', 'percentComplete', 'buildingKind', 'filing'];
           for (const k of Object.keys(body)) if (!allowed.includes(k)) delete body[k];
         }
         const set = {};
@@ -558,6 +559,15 @@ async function handle(request, method) {
           if (body[f] !== undefined) set[f] = str(body[f], 300);
         }
         if (body.clientEmail !== undefined) set.clientEmail = str(body.clientEmail, 200).toLowerCase();
+        // What the building and DOB need (Documents tab checklist).
+        if (body.buildingKind !== undefined) {
+          if (!BUILDING_KINDS[body.buildingKind]) return err('invalid building type');
+          set.buildingKind = body.buildingKind;
+        }
+        if (body.filing !== undefined) {
+          if (!FILINGS[body.filing]) return err('invalid DOB filing');
+          set.filing = body.filing;
+        }
         if (!Object.keys(set).length) return err('nothing to update');
         await projects.updateOne({ id: pid }, { $set: { ...set, updatedAt: new Date() } });
         if (set.phase && set.phase !== p.phase) await logEvent(pid, user, access.role, 'phase_change', { from: p.phase, to: set.phase });
@@ -966,10 +976,13 @@ async function handle(request, method) {
         await (await getCollection('photos')).insertOne(rec);
         return j({ url: fileUrl, photo: cleanId(rec) });
       }
-      const category = str(form.get('category'), 40) || 'Documents';
+      // docType (lib/documents/catalog.js) decides the category; older clients
+      // that only send a category still work.
+      const dt = docTypeOf(str(form.get('docType'), 40));
+      const category = dt ? dt.group : (str(form.get('category'), 40) || 'Documents');
       if (category === 'Invoices' && !canSeePricing(access.role)) return err('Only the client or staff can upload invoices', 403);
       const rec = {
-        id: uuid(), projectId, category, name: saved.filename, url: fileUrl,
+        id: uuid(), projectId, category, docType: dt ? dt.key : null, reviewStatus: 'received', name: saved.filename, url: fileUrl,
         size: humanSize(saved.size), type: saved.type,
         uploadedBy: user.name || user.email, uploadedAt: new Date()
       };
