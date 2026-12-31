@@ -65,7 +65,7 @@ export default function Receipt({
             <p className="bn-sub">GC &amp; home improvement · NYC · DCWP #2128370</p>
             <p className="bn-script">{kicker}</p>
           </header>
-          <div className="bn-meta"><span>{reference ? `${refLabel} ${reference}` : 'DRAFT'}</span><span>{metaRight}</span></div>
+          <div className="bn-meta"><span>{reference ? `${refLabel} ${reference}` : 'QUOTE PREVIEW'}</span><span>{metaRight}</span></div>
           <div className="bn-columns" aria-hidden="true"><span>ITEM</span><span>AMOUNT</span></div>
           <ul className="bn-items">
             {items.map((item, index) => (

@@ -135,6 +135,7 @@ function Quote() {
   const quotesHeld = uploads.filter(u => u.purpose === 'competing_quote');
   const stillUploading = uploads.some(u => u.status === 'uploading') || roomPhoto.status === 'uploading';
 
+
   useEffect(() => {
     fetch('/api/quote/meta').then(r => r.json()).then(d => {
       setMeta(d);
@@ -148,6 +149,18 @@ function Quote() {
   const perProject = concept?.priceBasis === 'project';
   const hasResidential = !!meta?.concepts?.some(c => c.segment === 'residential');
   const shownConcepts = (meta?.concepts || []).filter(c => !hasResidential || (c.segment || 'commercial') === segment);
+
+  // Receipt lines for the live quote preview (before anything is saved).
+  const previewLayout = segment === 'residential' ? layoutOf(layoutKey) : null;
+  const previewItems = !quote?.result ? [] : [
+    { id: 'pkg', name: concept?.label || 'Your project', description: quote.result.serviceTier?.name || (quote.result.priceBasis === 'project' ? 'All-in package' : `${Number(form.sqft).toLocaleString()} sf · ${form.borough === 'manhattan' ? 'Manhattan' : 'Outer borough'}`), display: quote.result.noPublishedBand ? 'Case by case' : range(quote.result) },
+    ...(property?.listing ? [{ id: 'property', name: 'Property you are buying', description: property.listing.address, display: usePropertyPhotos && property.listing.photos?.length ? `${property.listing.photos.length} photos` : 'Noted' }] : []),
+    ...(previewLayout ? [{ id: 'layout', name: `Layout: ${previewLayout.label}`, description: previewLayout.sqft, display: 'Noted' }] : []),
+    ...(buildingEra ? [{ id: 'era', name: `Building: ${BUILDING_ERAS[buildingEra]}`, display: 'Noted' }] : []),
+    ...uploads.filter(u => u.status === 'done' && u.purpose === 'floorplan').map(u => ({ id: u.id, name: 'Quote on your floorplan', description: u.name, display: 'Attached' })),
+    ...uploads.filter(u => u.status === 'done' && u.purpose === 'competing_quote').map(u => ({ id: u.id, name: 'Quote comparison', description: u.name, display: 'Free' })),
+    ...(wantsRendering ? [{ id: 'render', name: 'Rendering + phone consultation', description: 'Free on your first request', display: 'Free' }] : [])
+  ];
   function pickSegment(seg) {
     setSegment(seg);
     const first = (meta?.concepts || []).find(c => (c.segment || 'commercial') === seg);
@@ -155,8 +168,14 @@ function Quote() {
     setQuote(null);
   }
 
+  // Packages need nothing but the pick: price them as soon as one is chosen.
+  useEffect(() => {
+    if (!perProject || !form.conceptKey) return;
+    getRange();
+  }, [form.conceptKey, form.borough, perProject]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function getRange(e) {
-    e.preventDefault();
+    e?.preventDefault();
     setBusy(true);
     const r = await fetch('/api/quote/calculate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -310,6 +329,13 @@ function Quote() {
                   <Chip name="borough" value="outer" checked={form.borough === 'outer'} onChange={() => setForm(f => ({ ...f, borough: 'outer' }))}>Outer borough</Chip>
                 </ChipGroup>
 
+                {/* On phones the quote sits below the form; jump straight to it. */}
+                {result && perProject && (
+                  <a href="#your-quote" className="mt-5 flex items-center justify-between rounded-xl border-2 border-[var(--d-brick)] bg-[var(--d-brick)]/15 px-4 py-3 text-sm font-semibold lg:hidden">
+                    <span>Your quote: {result.noPublishedBand ? 'case by case' : range(result)}</span><span aria-hidden="true">View →</span>
+                  </a>
+                )}
+
                 {!perProject && <>
                 <FieldLabel className="mt-6">Current condition</FieldLabel>
                 <ChipGroup>
@@ -372,7 +398,8 @@ function Quote() {
                   <Toggle checked={form.multiUnit} onChange={v => setForm(f => ({ ...f, multiUnit: v }))}>This is one of several sites / units</Toggle>
                 </div>
 
-                <button type="submit" disabled={busy} className="mt-6 flex h-12 w-full items-center justify-center rounded-full bg-[var(--d-brick)] text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60">
+                {/* Packages price themselves on pick; only per-sf concepts need this. */}
+                <button type="submit" disabled={busy} className={`mt-6 h-12 w-full items-center justify-center rounded-full bg-[var(--d-brick)] text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60 ${perProject ? 'hidden' : 'flex'}`}>
                   {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} See the range
                 </button>
               </FormSection>
@@ -472,9 +499,24 @@ function Quote() {
 
             {/* Estimate panel — brick, sticky on desktop, static on mobile. Server-sourced only. */}
             <aside className="lg:sticky lg:top-24 lg:self-start">
+              {/* The quote, as a receipt, the moment a package is picked. Saving
+                  it with a name and email is optional. */}
+              {result && (
+                <div id="your-quote" className="mb-6 flex scroll-mt-24 justify-center">
+                  <Receipt
+                    kicker="your quote"
+                    metaRight={new Date().toLocaleDateString('en-US')}
+                    items={previewItems}
+                    total={{ label: result.priceBasis === 'project' ? 'Quoted price' : 'Quoted range', display: result.noPublishedBand ? 'After walk-through' : range(result) }}
+                    actionLabel="Save & email this quote"
+                    actionHref="#save-quote"
+                    footer="Floorplans and photos are optional. They tighten the number; you don't need them to get a quote."
+                  />
+                </div>
+              )}
               <div className="rounded-xl border border-[var(--d-brick)] bg-[var(--d-brick)]/15 p-6">
                 {!result ? (
-                  <p className="text-sm text-[var(--d-ivory)]/80">Fill in Space and Size + scope, then "See the range" — your estimate appears here.</p>
+                  <p className="text-sm text-[var(--d-ivory)]/80">Pick a package and your quote appears here. For commercial spaces, add the square footage and tap "See the range".</p>
                 ) : result.noPublishedBand ? (
                   <div>
                     <div className="text-xs uppercase tracking-widest text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>{concept?.label}</div>
@@ -525,9 +567,9 @@ function Quote() {
 
               {/* Section 4 "You" — only the screen that asks for contact info, per spec. */}
               {result && (
-                <form onSubmit={saveQuote} className="mt-6 space-y-3 rounded-xl border border-[var(--d-hair)] bg-[var(--d-forest-2)] p-6">
-                  <div className="text-xs uppercase tracking-[0.2em] text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>5 · You</div>
-                  <p className="text-xs text-[var(--d-sage)]">We'll email the full breakdown and reach out within 2 business hours.</p>
+                <form id="save-quote" onSubmit={saveQuote} className="mt-6 scroll-mt-24 space-y-3 rounded-xl border border-[var(--d-hair)] bg-[var(--d-forest-2)] p-6">
+                  <div className="text-xs uppercase tracking-[0.2em] text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>5 · Save your quote (optional)</div>
+                  <p className="text-xs text-[var(--d-sage)]">Your quote is above. Add your details if you want it emailed with a quote number and a call from us within 2 business hours.</p>
                   {(plans.length > 0 || quotesHeld.length > 0 || wantsRendering) && (
                     <p className="text-xs text-[var(--d-mist)]">Sending with it: {[plans.length && `${plans.length} floorplan${plans.length > 1 ? 's' : ''}`, quotesHeld.length && `${quotesHeld.length} quote${quotesHeld.length > 1 ? 's' : ''} to compare`, wantsRendering && 'a rendering request'].filter(Boolean).join(', ')}.</p>
                   )}
