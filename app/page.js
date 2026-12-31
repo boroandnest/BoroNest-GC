@@ -34,7 +34,7 @@ const PHASES = [
   { n: '01', label: 'Discovery', text: 'Site walk, scope, and the first GMP range — before you sign a lease.' },
   { n: '02', label: 'Design', text: 'Drawings and finishes locked against the budget, not the other way around.' },
   { n: '03', label: 'Permitting', text: 'Filing and expediting tracked in the same workspace your board can see.' },
-  { n: '04', label: 'Construction', text: 'The GMP ceiling holds. Milestone draws, 48-hour sub payments.', brick: true },
+  { n: '04', label: 'Construction', text: 'The GMP ceiling holds. Milestone draws, 72-hour sub payments.', brick: true },
   { n: '05', label: 'Procurement', text: 'Equipment and long-lead items tracked against the schedule.' },
   { n: '06', label: 'Punch List', text: 'Closeout items logged and verified before final draw.' },
   { n: '07', label: 'Close-Out', text: 'DOB sign-off, certificate of occupancy, final reconciliation.' }
@@ -54,7 +54,7 @@ const WORK = [
 
 const FAQ_LEFT = [
   { q: 'What does "Guaranteed Maximum Price" mean?', a: 'The number in your contract is a ceiling, not an estimate. Cost overruns within our control are ours, never yours.' },
-  { q: 'How fast do subs get paid?', a: 'Within 48 hours of a signed-off milestone. It is how we keep the best trades on our network.' },
+  { q: 'How fast do subs get paid?', a: 'Within 72 hours of a signed-off milestone. It is how we keep the best trades on our network.' },
   { q: 'Do you handle LL11/LL97 compliance too?', a: 'Yes — QEWI inspection, repair GC, and DOB closeout under one contract, with a board-facing portal.' }
 ];
 const FAQ_RIGHT = [
@@ -305,7 +305,7 @@ function WorkStrip() {
         ))}
       </div>
       <p className="container mt-2 text-xs text-[var(--d-sage)]">
-        Reference imagery. Replace with signed-off project photos before launch.
+        Representative NYC imagery. Photos of our completed projects are available on request.
       </p>
     </section>
   );

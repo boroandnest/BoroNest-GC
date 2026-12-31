@@ -8,8 +8,8 @@ import {
   isLockedOut, recordPasswordFailure, recordPasswordSuccess,
   createPasswordResetToken, consumePasswordResetToken, invalidatePasswordResetTokens,
   createPendingTotpToken, peekPendingTotpToken, consumePendingTotpToken,
-  isStaff, isStaffVerified, isVerified, rateLimit, clientIp, loginRateLimited, totpRateLimited,
-  STAFF_ROLE, REVIEWED_ROLES
+  isStaff, isStaffVerified, isTeam, isInternal, isVerified, rateLimit, clientIp, loginRateLimited, totpRateLimited,
+  STAFF_ROLE, REVIEWED_ROLES, TEAM_ROLE, TEAM_TITLES
 } from '@/lib/auth';
 import { generateTotpSecret, totpUri, verifyTotpCode } from '@/lib/totp';
 import { bootstrap } from '@/lib/server/bootstrap';
@@ -17,7 +17,7 @@ import { resolveAccess, logEvent } from '@/lib/access';
 import { j, err, ROLES, ROLE_LABELS } from '@/lib/api-helpers';
 import {
   sendInvitationEmail, sendScopingCallNotice, sendMagicLinkEmail,
-  sendPasswordResetEmail, sendPasswordChangedNotice
+  sendPasswordResetEmail, sendPasswordChangedNotice, sendTeamInviteEmail
 } from '@/lib/email';
 import { saveUploadedFile, readStoredFile, checkUpload, humanSize } from '@/lib/uploads';
 import { getSignedUrl } from '@/lib/storage';
@@ -60,7 +60,7 @@ SCOPE (Phase 1)
 CORE FACTS
 - Boro & Nest bundles under one contract: QEWI inspection partner → repair GC → PACE financing referral → DOB closeout tracking, with a board-facing transparency portal.
 - We deliver on a Guaranteed Maximum Price (GMP) model — clients know their ceiling before a nail is driven.
-- Subs are paid within 48 hours of milestone sign-off.
+- Subs are paid within 72 hours of milestone sign-off.
 - We serve commercial tenants (café, med-spa, clinic, boutique fitness, restaurant, retail), residential homeowners doing gut renos, and co-op/condo boards facing LL11/LL97 pressure.
 - Pricing/market position: mid-market pricing ($150–$280/sqft) with senior-level project management.
 
@@ -85,6 +85,12 @@ async function listAccessibleProjects(user) {
   const projects = await getCollection('projects');
   if (!user) return [];
   if (isStaff(user)) return await projects.find({}).sort({ createdAt: -1 }).limit(200).toArray();
+  // Team: every project, revenue removed, once two-factor is on.
+  if (isTeam(user)) {
+    if (!isVerified(user) || user.totpEnabled !== true) return [];
+    const all = await projects.find({}).sort({ createdAt: -1 }).limit(200).toArray();
+    return all.map(p => projectProject(p, TEAM_ROLE));
+  }
   if (!isVerified(user)) return [];
   const parties = await getCollection('project_parties');
   const memberships = await parties.find({ userEmail: user.email, status: 'accepted' }).limit(200).toArray();
@@ -125,6 +131,9 @@ function sanitize(user) {
   return {
     ...rest,
     isStaff: isStaff(user),
+    isTeam: isTeam(user),
+    teamTitle: isTeam(user) ? (user.teamTitle || null) : undefined,
+    teamTitleLabel: isTeam(user) ? (TEAM_TITLES[user.teamTitle] || 'Team') : undefined,
     status: isStaff(user) ? 'verified' : (user.status || 'verified'),
     hasPassword: !!passwordHash,
     totpEnabled: user.totpEnabled === true
@@ -142,7 +151,7 @@ function withCookies(res, cookies) {
 }
 
 function postLoginPath(user, next) {
-  if (isStaff(user)) return next && next !== '/dashboard' ? next : '/admin';
+  if (isInternal(user)) return next && next !== '/dashboard' ? next : '/admin';
   if (!isVerified(user)) return '/pending';
   return next || '/dashboard';
 }
@@ -240,7 +249,7 @@ async function handle(request, method) {
           }
           await recordPasswordSuccess(user);
 
-          if (isStaff(user)) {
+          if (isInternal(user)) {
             if (user.totpEnabled) {
               const pendingToken = await createPendingTotpToken(user);
               return j({ totpRequired: true, pendingToken });
@@ -248,7 +257,7 @@ async function handle(request, method) {
             // Not yet enrolled — let them in, but requireStaff() (lib/api.js)
             // blocks every /api/admin/** route until totpEnabled is true, so
             // this session can only reach account/TOTP-setup endpoints.
-            await logEvent(null, user, STAFF_ROLE, 'login', { method: 'password' });
+            await logEvent(null, user, user.role, 'login', { method: 'password' });
             const cookie = await createSession(user, request);
             return withCookies(j({ user: sanitize(user), redirect: '/account?setup=totp', totpSetupRequired: true }), cookie);
           }
@@ -260,7 +269,7 @@ async function handle(request, method) {
 
         // Do not reveal whether an account exists. Staff never get a magic
         // link (password + TOTP only) — issuing one would bypass the second factor.
-        if (user && !isStaff(user) && user.status !== 'suspended') await issueMagicLink(user, safeNext(body.next));
+        if (user && !isInternal(user) && user.status !== 'suspended') await issueMagicLink(user, safeNext(body.next));
         return j({ ok: true });
       }
 
@@ -275,11 +284,11 @@ async function handle(request, method) {
         if (!pending) return err('This sign-in has expired. Start again.', 410);
         const ip = clientIp(request);
         const user = await users.findOne({ id: pending.userId });
-        if (!user || !isStaff(user) || user.status === 'suspended') return err('This sign-in has expired. Start again.', 410);
+        if (!user || !isInternal(user) || user.status === 'suspended') return err('This sign-in has expired. Start again.', 410);
         if (totpRateLimited(ip, user.email)) return err('Too many attempts. Wait a minute and try again.', 429);
         if (!verifyTotpCode(user.totpSecret, code)) return err('Invalid code', 401);
         await consumePendingTotpToken(pendingToken);
-        await logEvent(null, user, STAFF_ROLE, 'login', { method: 'password+totp' });
+        await logEvent(null, user, user.role, 'login', { method: 'password+totp' });
         const cookie = await createSession(user, request);
         return withCookies(j({ user: sanitize(user), redirect: postLoginPath(user, safeNext(body.next)) }), cookie);
       }
@@ -379,7 +388,7 @@ async function handle(request, method) {
       // the existing one first — not built in this pass; see PR description).
       if (sub === 'totp' && rest[1] === 'setup' && method === 'POST') {
         const user = await getUserFromRequest(request);
-        if (!user || !isStaff(user)) return err('Not authorized', 403);
+        if (!user || !isInternal(user)) return err('Not authorized', 403);
         if (user.totpEnabled) return err('Two-factor authentication is already enabled.', 400);
         const secret = generateTotpSecret();
         await users.updateOne({ id: user.id }, { $set: { pendingTotpSecret: secret } });
@@ -390,12 +399,12 @@ async function handle(request, method) {
       // app was actually configured with the secret before turning it on.
       if (sub === 'totp' && rest[1] === 'verify-setup' && method === 'POST') {
         const user = await getUserFromRequest(request);
-        if (!user || !isStaff(user)) return err('Not authorized', 403);
+        if (!user || !isInternal(user)) return err('Not authorized', 403);
         if (!user.pendingTotpSecret) return err('Start setup first.', 400);
         const { code } = await readJson(request);
         if (!verifyTotpCode(user.pendingTotpSecret, str(code, 10))) return err('Invalid code', 401);
         await users.updateOne({ id: user.id }, { $set: { totpSecret: user.pendingTotpSecret, totpEnabled: true }, $unset: { pendingTotpSecret: '' } });
-        await logEvent(null, user, STAFF_ROLE, 'totp_enabled', {});
+        await logEvent(null, user, user.role, 'totp_enabled', {});
         return j({ ok: true });
       }
     }
@@ -435,7 +444,7 @@ async function handle(request, method) {
       // GET /api/projects  (list - access filtered, pricing projected)
       if (!pid && method === 'GET') {
         const list = await listAccessibleProjects(user);
-        return j({ projects: list, isStaff: isStaff(user) });
+        return j({ projects: list, isStaff: isStaff(user), isTeam: isTeam(user) });
       }
 
       // POST /api/projects (staff create)
@@ -489,6 +498,7 @@ async function handle(request, method) {
       if (!access) return err('You do not have access to this project. Ask the project owner to invite you.', 403);
       const viewer = { role: access.role, trades: access.trades, email: user.email, id: user.id };
       const staff = access.role === STAFF_ROLE;
+      const team = access.role === TEAM_ROLE;
       const isOwner = access.role === 'client' && (p.clientEmail || '').toLowerCase() === user.email;
 
       // GET /api/projects/:id
@@ -516,14 +526,21 @@ async function handle(request, method) {
           viewerRole: viewer.role,
           canSeePricing: canSeePricing(viewer.role),
           isStaff: staff,
+          isTeam: team,
           isOwner
         });
       }
 
       // PATCH /api/projects/:id (staff) — phase, money, schedule
       if (!rest[1] && method === 'PATCH') {
-        if (!staff) return err('Only Boro & Nest staff can edit projects', 403);
+        if (!staff && !team) return err('Only Boro & Nest staff can edit projects', 403);
         const body = await readJson(request);
+        // Team members may move a project along (phase, schedule, % complete) but
+        // never touch money, the client or the project's identity.
+        if (team) {
+          const allowed = ['phase', 'softOpen', 'targetCo', 'percentComplete'];
+          for (const k of Object.keys(body)) if (!allowed.includes(k)) delete body[k];
+        }
         const set = {};
         if (body.phase !== undefined) {
           if (!PHASES.includes(body.phase)) return err('invalid phase');
@@ -538,8 +555,8 @@ async function handle(request, method) {
         if (body.clientEmail !== undefined) set.clientEmail = str(body.clientEmail, 200).toLowerCase();
         if (!Object.keys(set).length) return err('nothing to update');
         await projects.updateOne({ id: pid }, { $set: { ...set, updatedAt: new Date() } });
-        if (set.phase && set.phase !== p.phase) await logEvent(pid, user, STAFF_ROLE, 'phase_change', { from: p.phase, to: set.phase });
-        return j({ project: cleanId(await projects.findOne({ id: pid })) });
+        if (set.phase && set.phase !== p.phase) await logEvent(pid, user, access.role, 'phase_change', { from: p.phase, to: set.phase });
+        return j({ project: projectProject(await projects.findOne({ id: pid }), access.role) });
       }
 
       // ---- scope of work ----
@@ -777,6 +794,63 @@ async function handle(request, method) {
         if (status === 'suspended') await (await getCollection('sessions')).deleteMany({ userId: rest[1] });
         return j({ ok: true });
       }
+      // ---- B&N team access (staff only) ----
+      // GET /api/admin/team — everyone with TEAM_ROLE.
+      if (rest[0] === 'team' && !rest[1] && method === 'GET') {
+        const list = await users.find({ role: TEAM_ROLE }).sort({ createdAt: -1 }).limit(500).toArray();
+        return j({ team: list.map(sanitize), titles: TEAM_TITLES });
+      }
+      // POST /api/admin/team — { email, name, teamTitle } grants PM-dashboard access
+      // (no revenue) and emails a set-password link. Re-granting a revoked member restores them.
+      if (rest[0] === 'team' && !rest[1] && method === 'POST') {
+        const body = await readJson(request);
+        const email = str(body.email, 200).toLowerCase();
+        const name = str(body.name, 120);
+        const teamTitle = str(body.teamTitle, 20);
+        if (!validEmail(email)) return err('A valid email is required');
+        if (!TEAM_TITLES[teamTitle]) return err('Choose a role: ' + Object.values(TEAM_TITLES).join(', '));
+        const existing = await users.findOne({ email });
+        if (existing && isStaff(existing)) return err('That person is already an admin.', 400);
+        if (existing && existing.role !== TEAM_ROLE) {
+          return err(`${email} already has a ${ROLE_LABELS[existing.role] || existing.role} account. Use their company email instead.`, 409);
+        }
+        let member;
+        if (existing) {
+          await users.updateOne({ id: existing.id }, { $set: { teamTitle, name: name || existing.name, status: 'verified', updatedAt: new Date(), grantedBy: user.id } });
+          member = await users.findOne({ id: existing.id });
+        } else {
+          member = { id: uuid(), email, name, role: TEAM_ROLE, teamTitle, status: 'verified', onboardingComplete: true, createdAt: new Date(), grantedBy: user.id };
+          await users.insertOne(member);
+        }
+        await logEvent(null, user, STAFF_ROLE, 'team_access_granted', { memberId: member.id, teamTitle });
+        let emailed = false;
+        if (!member.passwordHash) {
+          const token = await createPasswordResetToken(member);
+          const r = await sendTeamInviteEmail({ toEmail: member.email, name: member.name, titleLabel: TEAM_TITLES[teamTitle], invitedByName: user.name, token });
+          emailed = !r?.skipped && !r?.error;
+        }
+        return j({ member: sanitize(member), emailed });
+      }
+      // POST /api/admin/team/:id — { teamTitle?, status?: 'verified' | 'suspended' }
+      if (rest[0] === 'team' && rest[1] && method === 'POST') {
+        const body = await readJson(request);
+        const target = await users.findOne({ id: rest[1] });
+        if (!target || target.role !== TEAM_ROLE || isStaff(target)) return err('Team member not found', 404);
+        const set = { updatedAt: new Date() };
+        if (body.teamTitle !== undefined) {
+          if (!TEAM_TITLES[body.teamTitle]) return err('invalid role');
+          set.teamTitle = body.teamTitle;
+        }
+        if (body.status !== undefined) {
+          if (!['verified', 'suspended'].includes(body.status)) return err('invalid status');
+          set.status = body.status;
+        }
+        await users.updateOne({ id: target.id }, { $set: set });
+        if (set.status === 'suspended') await (await getCollection('sessions')).deleteMany({ userId: target.id });
+        await logEvent(null, user, STAFF_ROLE, set.status === 'suspended' ? 'team_access_revoked' : 'team_access_updated', { memberId: target.id, ...set });
+        return j({ member: sanitize(await users.findOne({ id: target.id })) });
+      }
+
       // GET /api/admin/scoping-calls
       if (rest[0] === 'scoping-calls' && method === 'GET') {
         const calls = await (await getCollection('scoping_calls')).find({}).sort({ createdAt: -1 }).limit(200).toArray();

@@ -22,7 +22,7 @@ const ROLES = [
   { key: 'management', title: 'Management Company', icon: BarChart3, desc: 'You manage buildings and want portfolio-wide visibility on TI disbursements and every active project.' },
   { key: 'building-rep', title: 'Building Rep / Board', icon: ShieldCheck, desc: 'Supers, property managers, landlord reps, and co-op / condo board members. Manage inspections and access.' },
   { key: 'expediter', title: 'Expediter', icon: ClipboardCheck, desc: 'You file DOB permits and want a shared queue with all our active project docs.' },
-  { key: 'subcontractor', title: 'Subcontractor', icon: Hammer, desc: 'You are a licensed trade. Get bid invitations and 48-hour milestone payments after sign-off.' }
+  { key: 'subcontractor', title: 'Subcontractor', icon: Hammer, desc: 'You are a licensed trade. Get bid invitations and 72-hour milestone payments after sign-off.' }
 ];
 
 export default function JoinPage() {

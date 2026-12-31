@@ -14,6 +14,13 @@ import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 
+// B&N team members (PMs, foremen, architects, field) get the PM dashboard
+// without revenue. These are the only console pages they may open; anything
+// else (rate card, templates, settings, milestones/payments, team admin)
+// sends them back to the console. The APIs enforce the same line server-side.
+const TEAM_PATHS = [/^\/admin\/?$/, /^\/admin\/insurance(\/|$)/, /^\/admin\/buildings(\/|$)/];
+const teamMayOpen = (path) => TEAM_PATHS.some(rx => rx.test(path));
+
 export default function AdminLayout({ children }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -27,8 +34,9 @@ export default function AdminLayout({ children }) {
         if (cancelled) return;
         const user = d?.user;
         if (!user) { router.replace(`/login?next=${encodeURIComponent(pathname)}`); return; }
-        if (!user.isStaff) { router.replace('/dashboard'); return; }
+        if (!user.isStaff && !user.isTeam) { router.replace('/dashboard'); return; }
         if (!user.totpEnabled) { router.replace('/account?setup=totp'); return; }
+        if (user.isTeam && !teamMayOpen(pathname)) { router.replace('/admin'); return; }
         setReady(true);
       })
       .catch(() => { if (!cancelled) router.replace('/login'); });

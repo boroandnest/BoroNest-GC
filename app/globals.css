@@ -247,8 +247,12 @@ html, body {
   --destructive: 10 67% 32%;        /* --d-risk */
   --destructive-foreground: 40 38% 94%;
   --border: 168 22% 31%;            /* --d-hair (ivory at 18%) blended onto --d-forest-2 as an opaque HSL triple — hsl(var(--border)) has no alpha-modifier syntax wired up in tailwind.config.js, so --d-hair's raw rgba() can't be used here directly */
-  --input: 170 51% 17%;
+  --input: 40 38% 94%;               /* ivory — form fields must read as fields on dark cards */
   --ring: 13 69% 52%;
+  /* Light-theme ink tokens remapped so hard-coded text-sand-ink /
+     text-alert-ink read on forest instead of disappearing into it. */
+  --sand-ink: 39 55% 72%;
+  --alert-ink: 16 79% 75%;
 
   /* Semantic chip set (PHASE1_BUILD.md §7's ok/warn/problem/neutral/strong
      tone system in components/brand/pill.js) — one-off status strings
@@ -273,3 +277,67 @@ html, body {
 .d-console .bg-forest\/10.text-forest { background-color: rgba(143, 188, 169, 0.12); color: var(--d-sage); }
 .d-console .bg-sand\/25.text-sand-ink { background-color: rgba(242, 168, 142, 0.15); color: var(--d-brick-lo); }
 .d-console .bg-alert\/12.text-alert-ink { background-color: var(--d-brick); color: var(--d-ivory); }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Console readability (Dec 2026 review). The token swap above only remaps
+   variables; nothing painted the console ground or set its text color, so
+   pages sat on the cream body with forest-on-forest text inherited from
+   <body>. Paint the wrapper, re-point hard-coded light-theme ink, and give
+   every form field a thick ivory outline so it can't be missed.
+   ───────────────────────────────────────────────────────────────────────── */
+.d-console {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  min-height: 100vh;
+}
+.d-console .text-forest,
+.d-console .text-foreground { color: hsl(var(--foreground)); }
+.d-console .text-forest\/70 { color: hsl(var(--foreground) / 0.8); }
+/* Muted copy: d-sage is ~4.6:1 on the ground but drops under 4.5:1 on
+   cards; lift it a step so small labels and helper text stay legible. */
+.d-console .text-muted-foreground { color: hsl(155 30% 76%); }
+.d-console .text-cream\/70,
+.d-console .text-cream\/80 { color: hsl(var(--foreground) / 0.85); }
+
+/* Cards: a visible edge so panels separate from the ground. */
+.d-console .rounded-xl.border,
+.d-console .rounded-lg.border { border-color: hsl(40 38% 94% / 0.22); }
+
+/* Form fields — thick ivory outline, dark fill, readable text. */
+.d-console :is(
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=color]),
+  textarea,
+  select,
+  button[role=combobox]
+) {
+  border: 2px solid hsl(40 38% 94% / 0.85) !important;
+  background-color: hsl(169 51% 8% / 0.6) !important;
+  color: hsl(var(--foreground)) !important;
+  border-radius: 0.5rem;
+}
+.d-console :is(input, textarea)::placeholder { color: hsl(40 38% 94% / 0.6); opacity: 1; }
+.d-console :is(input, textarea, select, button[role=combobox]):focus-visible {
+  border-color: hsl(13 69% 62%) !important;
+  outline: 2px solid hsl(13 69% 52% / 0.45);
+  outline-offset: 1px;
+}
+.d-console select option { background-color: hsl(170 51% 17%); color: hsl(var(--foreground)); }
+.d-console input[type=checkbox],
+.d-console input[type=radio] {
+  width: 1.05rem; height: 1.05rem;
+  accent-color: hsl(13 69% 52%);
+  outline: 2px solid hsl(40 38% 94% / 0.85);
+  outline-offset: 0;
+  border-radius: 3px;
+}
+.d-console input[type=date]::-webkit-calendar-picker-indicator { filter: invert(1); opacity: 0.85; }
+
+/* Outline buttons and tab triggers: visible edges and readable labels. */
+.d-console .border-input { border-color: hsl(40 38% 94% / 0.7); }
+.d-console [role=tablist] { border: 1px solid hsl(40 38% 94% / 0.25); }
+.d-console [role=tab] { color: hsl(155 30% 80%); }
+.d-console [role=tab][data-state=active] { color: hsl(var(--foreground)); background-color: hsl(169 51% 8%); }
+/* Light sand tiles keep dark ink (the text-forest remap above is for dark grounds). */
+.d-console .bg-sand.text-forest,
+.d-console .bg-sand .text-forest { color: hsl(160 30% 12%); }
+.d-console .bg-sand .text-forest\/70 { color: hsl(160 30% 12% / 0.8); }

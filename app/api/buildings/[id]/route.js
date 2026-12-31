@@ -1,12 +1,12 @@
 import { getCollection } from '@/lib/mongo';
-import { route, json, readJson, requireStaff, HttpError } from '@/lib/api';
+import { route, json, readJson, requireStaff, requireInternal, HttpError } from '@/lib/api';
 import { buildingFields } from '@/lib/coi/buildings';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export const GET = route(async ({ user, params }) => {
-  requireStaff(user);
+  requireInternal(user);
   const b = await (await getCollection('buildings')).findOne({ id: params.id });
   if (!b) throw new HttpError(404, 'Not found');
   const projects = await (await getCollection('projects')).find({ buildingId: b.id }, { projection: { id: 1, name: 1, code: 1, unitContext: 1 } }).toArray();

@@ -31,7 +31,7 @@ export const GET = route(async ({ user, params }) => {
   const requirements = requirementsView(building, project);
   const ai = project.requiredAi || [];
 
-  if (access.role === 'bn_staff') {
+  if (access.role === 'bn_staff' || access.role === 'bn_team') {
     const all = await cois.find({ projectId: project.id }).sort({ submittedAt: -1 }).toArray();
     const holders = await (await getCollection('users')).find({ id: { $in: all.map(c => c.holderId) } }, { projection: { id: 1, name: 1, company: 1, email: 1 } }).toArray();
     const by = new Map(holders.map(h => [h.id, h]));

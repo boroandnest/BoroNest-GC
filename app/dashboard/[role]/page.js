@@ -38,7 +38,7 @@ export default function RoleDashboard() {
     const meRes = await fetch('/api/auth/me');
     if (!meRes.ok) { router.replace(`/login?next=/dashboard/${role}`); return; }
     const { user: u } = await meRes.json();
-    if (u.isStaff) { router.replace('/admin'); return; }
+    if (u.isStaff || u.isTeam) { router.replace('/admin'); return; }
     if (u.status === 'pending') { router.replace('/pending'); return; }
     if (u.role !== role) { router.replace(`/dashboard/${u.role}`); return; }
     setUser(u);
@@ -509,14 +509,14 @@ function SubcontractorView({ projects, user }) {
       {/* Four KPI tiles */}
       <div className="grid gap-4 md:grid-cols-4">
         <StatCard icon={Hammer} label="Active Jobs" value={jobs.length} tone="primary" />
-        <StatCard icon={DollarSign} label="Pending Payments" value="$10,500" sub="48hr release" tone="success" />
+        <StatCard icon={DollarSign} label="Pending Payments" value="$10,500" sub="72hr release" tone="success" />
         <StatCard icon={Users} label="Tier Status" value={user.profile?.tier || 'Platinum'} tone="primary" />
         <StatCard icon={ShieldCheck} label="Bid Invitations" value={bidInvitations.length} sub="Awaiting response" />
       </div>
 
       {/* Milestone timeline: Submitted -> Verified -> Payout queued -> Paid. */}
       <Card>
-        <CardHeader><CardTitle className="text-base">48-Hour Milestone Payments</CardTitle><CardDescription>Payment releases within 48 hours of PM sign-off + your confirmation.</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="text-base">72-Hour Milestone Payments</CardTitle><CardDescription>Payment releases within 72 hours of PM sign-off + your confirmation.</CardDescription></CardHeader>
         <CardContent className="space-y-6">
           {jobs.map(j => (
             <div key={j.id} className="rounded-xl border border-border bg-background p-5">

@@ -85,7 +85,7 @@ export default function ProjectHub() {
         {/* UI_FIX_PLAN_4 F3 — the gradient (card -> primary/5) reduced
             contrast unpredictably across its width; flat bg-card keeps it
             constant. */}
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-4 rounded-2xl border border-border bg-card p-6">
+        <motion.div initial={false} className="mt-4 rounded-2xl border border-border bg-card p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
@@ -214,7 +214,7 @@ export default function ProjectHub() {
 
           <TabsContent value="milestones" className="mt-6">
             <Card>
-              <CardHeader><CardTitle className="text-base">Milestone Tracker</CardTitle><CardDescription>48-hour subcontractor payments release on milestone sign-off.</CardDescription></CardHeader>
+              <CardHeader><CardTitle className="text-base">Milestone Tracker</CardTitle><CardDescription>Subcontractor payments release within 72 hours of milestone sign-off.</CardDescription></CardHeader>
               <CardContent className="space-y-2">
                 {milestones.map(m => (
                   <div key={m.id} className="flex items-center justify-between rounded-lg border border-border bg-background p-4">
@@ -534,7 +534,7 @@ function DocumentsView({ projectId, documents, onRefresh }) {
                   {d.url ? (
                     <a href={d.url} target="_blank" rel="noopener noreferrer"><Button size="sm" variant="ghost">Download</Button></a>
                   ) : (
-                    <Button size="sm" variant="ghost" disabled>Placeholder</Button>
+                    <span className="text-xs text-muted-foreground">File not uploaded yet</span>
                   )}
                 </div>
               ))}

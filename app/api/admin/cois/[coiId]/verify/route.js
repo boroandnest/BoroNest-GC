@@ -1,5 +1,5 @@
 import { getCollection } from '@/lib/mongo';
-import { route, json, readJson, requireStaff, HttpError } from '@/lib/api';
+import { route, json, readJson, requireInternal, HttpError } from '@/lib/api';
 import { logEvent } from '@/lib/access';
 import { round2 } from '@/lib/money';
 import { toDecimal128 } from '@/lib/money-storage';
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 //        additionalInsured, expiresOn, effectiveOn, certHolderText } }
 // Staff read the actual ACORD and correct what the trade typed before verifying.
 export const POST = route(async ({ request, user, params }) => {
-  requireStaff(user);
+  requireInternal(user);
   const body = await readJson(request);
   if (!['verified', 'rejected'].includes(body.status)) throw new HttpError(422, 'status must be verified or rejected');
   const cois = await getCollection('cois');
@@ -26,6 +26,6 @@ export const POST = route(async ({ request, user, params }) => {
   if (c.certHolderText !== undefined) set.certHolderText = String(c.certHolderText);
   if (body.status === 'verified') Object.assign(set, { verifiedAt: new Date(), verifiedBy: user.id });
   await cois.updateOne({ id: coi.id }, { $set: set, ...(body.status === 'rejected' ? { $unset: { verifiedAt: '', verifiedBy: '' } } : {}) });
-  await logEvent(coi.projectId, user, 'bn_staff', body.status === 'verified' ? 'coi_verified' : 'coi_rejected', { coiId: coi.id });
+  await logEvent(coi.projectId, user, user.role, body.status === 'verified' ? 'coi_verified' : 'coi_rejected', { coiId: coi.id });
   return json({ ok: true });
 });

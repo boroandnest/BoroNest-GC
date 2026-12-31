@@ -1,18 +1,19 @@
 import { getCollection } from '@/lib/mongo';
-import { route, json, requireStaff } from '@/lib/api';
-import { buildConsole, buildTrend, buildCalendar } from '@/lib/admin/console';
+import { route, json, requireInternal } from '@/lib/api';
+import { isTeam } from '@/lib/auth';
+import { buildConsole, buildTrend, buildCalendar, teamConsoleView } from '@/lib/admin/console';
 import { today as todayIso } from '@/lib/dates';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-// Staff console rollup (T30). Staff only — there is no wider audience for this
-// shape, so it is not projected per role: non-staff never reach it.
+// Staff console rollup (T30). Staff get the full rollup; B&N team members
+// (lib/auth TEAM_ROLE) get teamConsoleView() — no revenue, no admin queues.
 //
 // Loads once and hands everything to the pure rollup, so the arithmetic is
 // unit-tested rather than spread across a page.
 export const GET = route(async ({ user, url }) => {
-  requireStaff(user);
+  requireInternal(user);
 
   const col = async (n) => await getCollection(n);
   const [projects, changeOrders, cois, buildings, violations, milestones, retainerPeriods, pendingUsers, scopingCalls] = await Promise.all([
@@ -28,12 +29,14 @@ export const GET = route(async ({ user, url }) => {
   ]);
 
   const today = todayIso();
-  return json({
+  const full = {
     ...buildConsole({
       projects, changeOrders, cois, buildings, violations, milestones,
       retainerPeriods, pendingUsers, scopingCalls, today
     }),
     trend: buildTrend({ violations, today }),
     calendar: buildCalendar({ cois, violations, milestones, retainerPeriods, projects, today, month: url.searchParams.get('month') || today.slice(0, 7) })
-  });
+  };
+  // Team members get the same console with every revenue field removed server-side.
+  return json(isTeam(user) ? teamConsoleView(full) : full);
 });

@@ -11,7 +11,7 @@ export default function DashboardRedirect() {
       .then(r => r.ok ? r.json() : null)
       .then(d => {
         if (!d?.user) { router.replace('/login?next=/dashboard'); return; }
-        if (d.user.isStaff) { router.replace('/admin'); return; }
+        if (d.user.isStaff || d.user.isTeam) { router.replace('/admin'); return; }
         if (d.user.status === 'pending') { router.replace('/pending'); return; }
         router.replace(`/dashboard/${d.user.role}`);
       })

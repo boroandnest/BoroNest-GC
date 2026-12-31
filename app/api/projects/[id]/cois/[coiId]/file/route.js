@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export const GET = route(async ({ user, params }) => {
   const { project, access } = await loadProject(user, params.id, { hide: true });
   const coi = await (await getCollection('cois')).findOne({ id: params.coiId, projectId: project.id });
-  if (!coi || (access.role !== 'bn_staff' && coi.holderId !== user.id)) throw new HttpError(404, 'Not found');
+  if (!coi || (access.role !== 'bn_staff' && access.role !== 'bn_team' && coi.holderId !== user.id)) throw new HttpError(404, 'Not found');
   const file = await (await getCollection('files')).findOne({ id: coi.fileId });
   if (!file) throw new HttpError(404, 'Not found');
   const url = await getSignedUrl(file.storageKey, { backend: file.backend, expiresIn: 120, filename: file.filename, contentType: file.type, inline: true });

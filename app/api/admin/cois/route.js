@@ -1,5 +1,5 @@
 import { getCollection } from '@/lib/mongo';
-import { route, json, requireStaff } from '@/lib/api';
+import { route, json, requireInternal } from '@/lib/api';
 import { fullCoi } from '@/lib/coi/views';
 
 export const runtime = 'nodejs';
@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 // Staff verification queue. ?status=pending (default) | verified | rejected | all
 export const GET = route(async ({ user, url }) => {
-  requireStaff(user);
+  requireInternal(user);
   const status = url.searchParams.get('status') || 'pending';
   const cois = await (await getCollection('cois')).find(status === 'all' ? {} : { status }).sort({ submittedAt: 1 }).limit(300).toArray();
   const projects = await (await getCollection('projects')).find({ id: { $in: [...new Set(cois.map(c => c.projectId))] } }).toArray();

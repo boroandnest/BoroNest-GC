@@ -18,12 +18,12 @@ export default function ServicesPage() {
           <div className="mx-auto max-w-3xl text-center">
             <div className="text-xs uppercase tracking-[0.2em] text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>Services</div>
             <h1 className="mt-3 font-[900] tracking-tight" style={{ fontFamily: 'var(--font-archivo)', fontSize: 'clamp(32px, 5vw, 52px)' }}>Three service lines. One method.</h1>
-            <p className="mt-4 text-[var(--d-mist)]">Guaranteed Maximum Price on everything. 48-hour sub payments. Live document portal.</p>
+            <p className="mt-4 text-[var(--d-mist)]">Apartment, house or storefront: one Guaranteed Maximum Price, 72-hour sub payments and a live project portal.</p>
           </div>
 
           <div className="mt-16 grid gap-6 md:grid-cols-3">
+            <ServiceCard icon={Home} title="Residential Renovations" price="From $25K" items={['Kitchen & bath remodels', 'Full apartment + brownstone gut renovations', 'Co-op & condo board approvals', 'Design + finish selections', 'Move-in ready delivery']} cta="Get a free quote" ctaHref="/quote" featured />
             <ServiceCard icon={Building2} title="Commercial Build-Outs" price="$150K – $500K" items={['Cafés, med-spas, clinics', 'Boutique fitness, retail', 'Restaurants & F&B', 'ADA compliance, DOB filings', 'Turnkey PM under one contract']} cta="Book Scoping Call" ctaHref="/book-call" />
-            <ServiceCard icon={Home} title="Residential Gut Renos" price="$300K – $2M" items={['Full apartment gut renovations', 'Co-op board interface', 'Design coordination', 'Custom millwork & finishes', 'Move-in ready delivery']} cta="Book Scoping Call" ctaHref="/book-call" featured />
             <ServiceCard icon={ShieldCheck} title="LL11 / LL97 Compliance" price="$150 – $280/sqft" items={['QEWI inspection partner', 'Repair GC under one contract', 'PACE financing referral', 'DOB closeout tracking', 'Board-facing portal']} cta="Talk to Nest" ctaHref="#ask-nest" />
           </div>
 
@@ -39,7 +39,7 @@ export default function ServicesPage() {
                 </div>
               </div>
               <div className="space-y-2">
-                {['GMP ceiling defined before construction', 'Weekly PM updates + site photos', 'Live document + change order tracking', 'Board-facing portal for LL11/LL97', 'Subs paid within 48 hours of sign-off'].map(t => (
+                {['GMP ceiling defined before construction', 'Weekly PM updates + site photos', 'Live document + change order tracking', 'Board-facing portal for LL11/LL97', 'Subs paid within 72 hours of sign-off'].map(t => (
                   <div key={t} className="flex items-start gap-3 text-sm">
                     <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" style={{ color: 'var(--d-brick-lo)' }} />
                     <span>{t}</span>

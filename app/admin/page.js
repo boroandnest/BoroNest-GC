@@ -28,11 +28,15 @@ const AREAS = [
   { href: '/admin/insurance', label: 'Insurance queue', countKey: 'coisPending' },
   { href: '/admin/buildings', label: 'Buildings', countKey: 'buildings' },
   { href: '/admin/quote', label: 'Rate card' },
-  { href: '/admin/settings', label: 'Site settings' }
+  { href: '/admin/settings', label: 'Site settings' },
+  { href: '/admin/team', label: 'Team access' }
 ];
 
 // The console renders figures; it never computes them. Every number below
 // arrives from /api/admin/console as a string the server already rounded.
+// Console areas a team member may open (mirrors app/admin/layout.js TEAM_PATHS).
+const TEAM_AREAS = ['/admin/insurance', '/admin/buildings'];
+
 export default function AdminPage() {
   const router = useRouter();
   const [data, setData] = useState(null);
@@ -41,23 +45,29 @@ export default function AdminPage() {
   const [calls, setCalls] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [team, setTeam] = useState(false);
   const [form, setForm] = useState({ type: 'Commercial', gmpCeiling: '', contingency: '' });
 
   async function load() {
     const me = await fetch('/api/auth/me');
     if (!me.ok) { router.replace('/login?next=/admin'); return; }
     const { user } = await me.json();
-    if (!user.isStaff) { router.replace('/dashboard'); return; }
+    if (!user.isStaff && !user.isTeam) { router.replace('/dashboard'); return; }
+    // Team members (PM, foreman, architect, field) get the console without
+    // revenue: the console API strips it server-side, and the admin-only
+    // queues (account approvals, leads) are not even requested.
+    const isTeamView = !user.isStaff;
+    setTeam(isTeamView);
     const [kRes, pRes, uRes, cRes] = await Promise.all([
       fetch('/api/admin/console'),
       fetch('/api/projects'),
-      fetch('/api/admin/users?status=pending'),
-      fetch('/api/admin/scoping-calls')
+      isTeamView ? Promise.resolve(null) : fetch('/api/admin/users?status=pending'),
+      isTeamView ? Promise.resolve(null) : fetch('/api/admin/scoping-calls')
     ]);
     if (kRes.ok) setData(await kRes.json());
     if (pRes.ok) setProjects((await pRes.json()).projects);
-    if (uRes.ok) setPending((await uRes.json()).users);
-    if (cRes.ok) setCalls((await cRes.json()).calls);
+    if (uRes?.ok) setPending((await uRes.json()).users);
+    if (cRes?.ok) setCalls((await cRes.json()).calls);
     setLoading(false);
   }
   useEffect(() => { load(); }, []);
@@ -96,7 +106,7 @@ export default function AdminPage() {
       <SiteNav />
       <div className="container py-8">
         <div className="mb-8">
-          <SectionLabel className="text-forest">Internal</SectionLabel>
+          <SectionLabel className="text-forest">{team ? 'Team' : 'Internal'}</SectionLabel>
           <h1 className="mt-2 text-3xl tracking-tight">PM Console</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Everything across every project. {data
@@ -108,7 +118,7 @@ export default function AdminPage() {
           <VerticalMenu
             orientation="horizontal"
             className="mt-3"
-            items={AREAS.map(a => ({
+            items={AREAS.filter(a => !team || TEAM_AREAS.includes(a.href)).map(a => ({
               ...a,
               count: a.countKey && data?.totals ? data.totals[a.countKey] || null : null,
               tone: a.countKey === 'coisPending' ? 'warn' : 'neutral'
@@ -118,7 +128,21 @@ export default function AdminPage() {
 
         {data && <Attention items={data.attention} />}
 
-        {t && (
+        {t && team && (
+          <BentoGrid className="mt-8">
+            <BentoTile tone="forest" span={2} label="Active projects" value={t.activeProjects} />
+            <BentoTile label="Buildings" value={t.buildings} />
+            <BentoTile label="Open violations" value={t.openViolations}
+              badge={t.awaitingClosure ? `${t.awaitingClosure} awaiting` : null}
+              foot={t.awaitingClosure ? 'fixed, not yet closed by HPD' : null} />
+            <BentoTile tone={t.coisExpired ? 'alert' : t.coisExpiring ? 'sand' : 'plain'}
+              label="Certificates expiring" value={t.coisExpiring}
+              foot={t.coisExpired ? `${t.coisExpired} not compliant` : null} />
+            <BentoTile label="Certificates to verify" value={t.coisPending || 0} />
+          </BentoGrid>
+        )}
+
+        {t && !team && (
           // Bento: span and tone carry weight, not a hue per tile. The two
           // money tiles are the screen's subject, so they are the filled ones.
           <BentoGrid className="mt-8">
@@ -166,7 +190,7 @@ export default function AdminPage() {
           <Card className="lg:col-span-2">
             <CardHeader>
               <CardTitle className="text-base">Dated obligations</CardTitle>
-              <CardDescription>Certificates, correct-by dates, releases and retainer periods. Tap a day.</CardDescription>
+              <CardDescription>{team ? 'Certificates and correct-by dates. Tap a day.' : 'Certificates, correct-by dates, releases and retainer periods. Tap a day.'}</CardDescription>
             </CardHeader>
             <CardContent>
               {data?.calendar && <MonthlyObligations month={data.calendar.month} days={data.calendar.days} />}
@@ -175,7 +199,7 @@ export default function AdminPage() {
         </div>
 
         <Card className="mt-8">
-          <CardHeader><CardTitle className="text-base">Projects</CardTitle><CardDescription>Ceiling and contingency as the server computes them.</CardDescription></CardHeader>
+          <CardHeader><CardTitle className="text-base">Projects</CardTitle><CardDescription>{team ? 'Every active project. Open one for scope, schedule, documents and photos.' : 'Ceiling and contingency as the server computes them.'}</CardDescription></CardHeader>
           <CardContent className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -183,8 +207,8 @@ export default function AdminPage() {
                   <th className="pb-2"><SectionLabel>Code</SectionLabel></th>
                   <th className="pb-2"><SectionLabel>Project</SectionLabel></th>
                   <th className="pb-2"><SectionLabel>Phase</SectionLabel></th>
-                  <th className="pb-2 text-right"><SectionLabel>Ceiling</SectionLabel></th>
-                  <th className="pb-2 text-right"><SectionLabel>Contingency</SectionLabel></th>
+                  {!team && <th className="pb-2 text-right"><SectionLabel>Ceiling</SectionLabel></th>}
+                  {!team && <th className="pb-2 text-right"><SectionLabel>Contingency</SectionLabel></th>}
                   <th />
                 </tr>
               </thead>
@@ -200,8 +224,8 @@ export default function AdminPage() {
                         <div className="text-xs text-muted-foreground">{p.clientEmail || 'No client invited'}</div>
                       </td>
                       <td className="py-3">{p.phase ? <Pill tone="neutral">{p.phase}</Pill> : '—'}</td>
-                      <td className="py-3 text-right data-mono">{f ? formatMoney(f.adjustedCeiling, { cents: false }) : '—'}</td>
-                      <td className="py-3 text-right">
+                      {!team && <td className="py-3 text-right data-mono">{f ? formatMoney(f.adjustedCeiling, { cents: false }) : '—'}</td>}
+                      {!team && <td className="py-3 text-right">
                         {!f ? '—' : !f.contingencyConfigured ? (
                           // No reserve on file is unknown, not exhausted. Painting
                           // 0.00% in --alert here would be the same false alarm the
@@ -213,10 +237,10 @@ export default function AdminPage() {
                             <Pill tone={f.band === 'alert' ? 'problem' : f.band === 'sand' ? 'warn' : 'ok'}>{f.pctRemaining}%</Pill>
                           </span>
                         )}
-                      </td>
+                      </td>}
                       <td className="py-3 text-right whitespace-nowrap">
-                        <Button asChild size="sm" variant="ghost"><Link href={`/admin/projects/${p.id}/estimate`}>Estimate</Link></Button>
-                        <Button asChild size="sm" variant="ghost"><Link href={`/admin/projects/${p.id}/milestones`}>Milestones</Link></Button>
+                        {!team && <Button asChild size="sm" variant="ghost"><Link href={`/admin/projects/${p.id}/estimate`}>Estimate</Link></Button>}
+                        {!team && <Button asChild size="sm" variant="ghost"><Link href={`/admin/projects/${p.id}/milestones`}>Milestones</Link></Button>}
                         <Button asChild size="sm" variant="ghost"><Link href={`/projects/${p.id}`}>Open <ArrowRight className="ml-1 h-3 w-3" /></Link></Button>
                       </td>
                     </tr>
@@ -227,7 +251,7 @@ export default function AdminPage() {
           </CardContent>
         </Card>
 
-        <div className="mt-8 grid gap-6 md:grid-cols-2 [&>*]:min-w-0">
+        {!team && <div className="mt-8 grid gap-6 md:grid-cols-2 [&>*]:min-w-0">
           <Card>
             <CardHeader><CardTitle className="text-base">Pending verification</CardTitle><CardDescription>Expediters and subcontractors wait here until approved.</CardDescription></CardHeader>
             <CardContent className="space-y-2">
@@ -291,10 +315,10 @@ export default function AdminPage() {
               </form>
             </CardContent>
           </Card>
-        </div>
+        </div>}
 
         <div className="mt-8 grid gap-6 md:grid-cols-2 [&>*]:min-w-0">
-          <Card>
+          {!team && <Card>
             <CardHeader><CardTitle className="text-base">Scoping call requests</CardTitle><CardDescription>Leads from the site. There is no handled flag yet, so these are listed rather than chased.</CardDescription></CardHeader>
             <CardContent className="space-y-2">
               {calls.length === 0 && <div className="text-sm text-muted-foreground">No requests yet.</div>}
@@ -306,7 +330,7 @@ export default function AdminPage() {
                 </div>
               ))}
             </CardContent>
-          </Card>
+          </Card>}
           <ChangePassword />
         </div>
       </div>
