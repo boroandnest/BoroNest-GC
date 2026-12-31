@@ -10,12 +10,43 @@
 // simplification from the spec's exact wording, flagged in the PR. The
 // sticky brick estimate panel and real radio/checkbox chips are not
 // simplified: those are built as the spec describes.
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import DNav from '@/components/redesign/d-nav';
 import { toast } from 'sonner';
-import { Loader2 } from 'lucide-react';
+import { ImagePlus, Loader2, Trash2, Upload } from 'lucide-react';
 import { formatMoney } from '@/lib/format';
+import FileDrop from '@/components/brand/file-drop';
+import FloorplanPicker from '@/components/brand/floorplan-picker';
+import Receipt from '@/components/brand/receipt';
+import { useImageUpload } from '@/hooks/use-image-upload';
+import { BUILDING_ERAS, layoutOf } from '@/lib/quote/layouts';
+
+const PLAN_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.heic,.dwg';
+const QUOTE_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.heic,.doc,.docx,.xls,.xlsx';
+const MAX_FILE = 25 * 1024 * 1024;
+
+// Sends one file to /api/quote/attachments with upload progress. Resolves
+// with the server's { id, name, size, purpose }.
+function sendAttachment(file, purpose, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/quote/attachments');
+    xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100)); };
+    xhr.onload = () => {
+      let d = {};
+      try { d = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status >= 200 && xhr.status < 300) resolve(d); else reject(new Error(d.error || 'Upload failed'));
+    };
+    xhr.onerror = () => reject(new Error('Upload failed. Check your connection and retry.'));
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('purpose', purpose);
+    xhr.send(fd);
+  });
+}
+
+const range = r => (r?.openEnded ? `From ${formatMoney(r.totalLo, { cents: false })}` : r ? `${formatMoney(r.totalLo, { cents: false })}–${formatMoney(r.totalHi, { cents: false })}` : '');
 
 const CONDITIONS = [
   { value: 'second_same', label: 'Second-gen, same use' },
@@ -63,6 +94,43 @@ function Quote() {
   const [busy, setBusy] = useState(false);
   const [captured, setCaptured] = useState(null);
   const [contact, setContact] = useState({ contactName: '', contactEmail: '', contactPhone: '', company: '', leaseStatus: '', targetOpen: '' });
+  const [layoutKey, setLayoutKey] = useState(null);
+  const [buildingEra, setBuildingEra] = useState('');
+  const [uploads, setUploads] = useState([]); // { id, name, size, type, purpose, status, progress, error, serverId, file }
+  const [wantsRendering, setWantsRendering] = useState(false);
+  const [renderingNotes, setRenderingNotes] = useState('');
+  const [roomPhoto, setRoomPhoto] = useState({ status: 'idle', serverId: null });
+  const seq = useRef(0);
+
+  const patchUpload = (id, patch) => setUploads(list => list.map(u => (u.id === id ? { ...u, ...patch } : u)));
+  const startUpload = useCallback(async item => {
+    patchUpload(item.id, { status: 'uploading', progress: 0, error: undefined });
+    try {
+      const d = await sendAttachment(item.file, item.purpose, p => patchUpload(item.id, { progress: p }));
+      patchUpload(item.id, { status: 'done', progress: 100, serverId: d.id });
+    } catch (e) {
+      patchUpload(item.id, { status: 'error', error: e.message });
+    }
+  }, []);
+  const addFiles = useCallback((files, purpose) => {
+    const items = files.map(file => ({ id: `u${seq.current++}`, name: file.name, size: file.size, type: file.type, purpose, file, status: 'uploading', progress: 0 }));
+    setUploads(list => [...list, ...items]);
+    items.forEach(startUpload);
+    if (purpose === 'competing_quote') setForm(f => ({ ...f, holdingCompetingBid: true }));
+  }, [startUpload]);
+  const removeUpload = item => setUploads(list => list.filter(u => u.id !== item.id));
+
+  const photo = useImageUpload({
+    onUpload: async (_url, file) => {
+      setRoomPhoto({ status: 'uploading', serverId: null });
+      try { const d = await sendAttachment(file, 'room_photo'); setRoomPhoto({ status: 'done', serverId: d.id }); }
+      catch (e) { setRoomPhoto({ status: 'error', serverId: null }); toast.error(e.message); }
+    },
+    onRemove: () => setRoomPhoto({ status: 'idle', serverId: null })
+  });
+  const plans = uploads.filter(u => u.purpose === 'floorplan');
+  const quotesHeld = uploads.filter(u => u.purpose === 'competing_quote');
+  const stillUploading = uploads.some(u => u.status === 'uploading') || roomPhoto.status === 'uploading';
 
   useEffect(() => {
     fetch('/api/quote/meta').then(r => r.json()).then(d => {
@@ -100,10 +168,16 @@ function Quote() {
   async function saveQuote(e) {
     e.preventDefault();
     if (!quote) { toast.error('See your range first'); return; }
+    if (stillUploading) { toast.error('Give your files a moment to finish uploading'); return; }
     setBusy(true);
+    const attachmentIds = [...uploads.filter(u => u.serverId).map(u => u.serverId), ...(wantsRendering && roomPhoto.serverId ? [roomPhoto.serverId] : [])];
     const r = await fetch('/api/quote/capture', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...form, sqft: perProject ? undefined : Number(form.sqft), floors: form.floors || undefined, rateCardVersion: quote.rateCardVersion, ...contact })
+      body: JSON.stringify({
+        ...form, sqft: perProject ? undefined : Number(form.sqft), floors: form.floors || undefined, rateCardVersion: quote.rateCardVersion, ...contact,
+        layoutKey: segment === 'residential' ? layoutKey : null, buildingEra: buildingEra || null, attachmentIds,
+        wantsComparison: quotesHeld.length > 0, wantsRendering, renderingNotes: wantsRendering ? renderingNotes : ''
+      })
     });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
@@ -132,20 +206,52 @@ function Quote() {
   const cta = captured?.cta;
 
   if (done && cta) {
+    const r = captured.result || result;
+    const layout = layoutOf(captured.layoutKey);
+    const sentPlans = (captured.attachments || []).filter(a => a.purpose === 'floorplan');
+    const sentQuotes = (captured.attachments || []).filter(a => a.purpose === 'competing_quote');
+    const items = [
+      { id: 'pkg', name: concept?.label || 'Your project', description: r?.serviceTier?.name || (r?.priceBasis === 'project' ? 'All-in package' : `${Number(form.sqft).toLocaleString()} sf · ${form.borough === 'manhattan' ? 'Manhattan' : 'Outer borough'}`), display: r?.noPublishedBand ? 'Case by case' : range(r) },
+      ...(layout ? [{ id: 'layout', name: `Layout: ${layout.label}`, description: layout.sqft, display: 'Noted' }] : []),
+      ...(captured.buildingEra ? [{ id: 'era', name: `Building: ${BUILDING_ERAS[captured.buildingEra]}`, display: 'Noted' }] : []),
+      ...sentPlans.map((a, i) => ({ id: `plan${i}`, name: 'Quote on your floorplan', description: a.filename, display: 'Received' })),
+      ...sentQuotes.map((a, i) => ({ id: `cmp${i}`, name: 'Quote comparison', description: a.filename, display: 'Free' })),
+      ...(captured.rendering ? [{ id: 'render', name: 'Rendering of the finished space', description: 'Sent with your detailed quote', display: 'Requested' }] : [])
+    ];
     return (
       <>
         <DNav />
         <div className="bg-[var(--d-forest)] text-[var(--d-ivory)]">
-          <div className="container max-w-xl py-16 pb-28">
-            <div className="rounded-xl border border-[var(--d-hair)] bg-[var(--d-forest-2)] p-6">
-              <h1 className="text-xl font-bold" style={{ fontFamily: 'var(--font-archivo)' }}>{CTA_COPY[cta].title}</h1>
-              {captured.publicRef && <p className="mt-1 text-xs text-[var(--d-sage)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>Reference: {captured.publicRef}</p>}
-              <p className="mt-4 text-sm text-[var(--d-mist)]">{CTA_COPY[cta].body}</p>
-              {cta === 'model_a_review' && <a href="/book-call" className="mt-6 block w-full rounded-full bg-[var(--d-brick)] py-3 text-center text-sm font-semibold">Book a Buildability Review — {concept?.isFnb ? '$2,250' : '$1,250'}</a>}
-              {cta === 'model_b_review' && <a href="/book-call" className="mt-6 block w-full rounded-full bg-[var(--d-brick)] py-3 text-center text-sm font-semibold">Book a Buildability Review</a>}
-              {cta === 'disqualified' && <a href="/services" className="mt-6 block w-full rounded-full border border-[var(--d-hair)] py-3 text-center text-sm font-semibold">See what we do take on</a>}
-              {cta === 'multi_site' && <a href="/book-call" className="mt-6 block w-full rounded-full bg-[var(--d-brick)] py-3 text-center text-sm font-semibold">Book a Multi-Site Review — $4,500</a>}
-              {cta === 'quote_check' && <a href="/book-call" className="mt-6 block w-full rounded-full bg-[var(--d-brick)] py-3 text-center text-sm font-semibold">Upload your quote for a free Quote Check</a>}
+          <div className="container max-w-5xl py-12 pb-28">
+            <div className="grid items-start gap-10 lg:grid-cols-[1fr,420px]">
+              <div className="rounded-xl border border-[var(--d-hair)] bg-[var(--d-forest-2)] p-6">
+                <h1 className="text-xl font-bold" style={{ fontFamily: 'var(--font-archivo)' }}>{CTA_COPY[cta].title}</h1>
+                {captured.publicRef && <p className="mt-1 text-xs text-[var(--d-sage)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>Reference: {captured.publicRef}</p>}
+                <p className="mt-4 text-sm text-[var(--d-mist)]">{CTA_COPY[cta].body}</p>
+                {(sentPlans.length > 0 || captured.rendering) && (
+                  <p className="mt-3 text-sm text-[var(--d-mist)]">
+                    {sentPlans.length > 0 && 'We have your floorplan and will price against it. '}
+                    {captured.rendering && 'Your rendering request is in; it comes with the detailed quote.'}
+                  </p>
+                )}
+                {cta === 'model_a_review' && <a href="/book-call" className="mt-6 block w-full rounded-full bg-[var(--d-brick)] py-3 text-center text-sm font-semibold">Book a Buildability Review — {concept?.isFnb ? '$2,250' : '$1,250'}</a>}
+                {cta === 'model_b_review' && <a href="/book-call" className="mt-6 block w-full rounded-full bg-[var(--d-brick)] py-3 text-center text-sm font-semibold">Book a Buildability Review</a>}
+                {cta === 'disqualified' && <a href="/services" className="mt-6 block w-full rounded-full border border-[var(--d-hair)] py-3 text-center text-sm font-semibold">See what we do take on</a>}
+                {cta === 'multi_site' && <a href="/book-call" className="mt-6 block w-full rounded-full bg-[var(--d-brick)] py-3 text-center text-sm font-semibold">Book a Multi-Site Review — $4,500</a>}
+                {cta === 'quote_check' && (sentQuotes.length > 0
+                  ? <p className="mt-6 rounded-lg border border-[var(--d-sage)]/40 bg-[var(--d-sage)]/10 p-3 text-sm text-[var(--d-mist)]">We have the quote you're holding. Your one-page comparison arrives within 2 business days.</p>
+                  : <a href="/book-call" className="mt-6 block w-full rounded-full bg-[var(--d-brick)] py-3 text-center text-sm font-semibold">Upload your quote for a free Quote Check</a>)}
+              </div>
+              <Receipt
+                reference={captured.publicRef}
+                kicker="your estimate"
+                metaRight={new Date().toLocaleDateString('en-US')}
+                items={items}
+                total={{ label: r?.priceBasis === 'project' ? 'Package price' : 'Estimated range', display: r?.noPublishedBand ? 'After walk-through' : range(r) }}
+                actionLabel="Book a walkthrough"
+                actionHref="/book-call"
+                footer="Order-of-magnitude estimate. Final price confirmed after a look at the space, with every allowance named."
+              />
             </div>
           </div>
         </div>
@@ -255,7 +361,82 @@ function Quote() {
                 </button>
               </FormSection>
 
-              <FormSection n="3" label="Timing">
+              <FormSection n="3" label="Plans, quotes + renderings">
+                <p className="mb-5 text-sm text-[var(--d-mist)]">All optional. A floorplan gets you a tighter number; a quote you're holding gets a free side-by-side comparison.</p>
+                {segment === 'residential' && <>
+                  <FieldLabel>Which layout is closest to yours?</FieldLabel>
+                  <FloorplanPicker value={layoutKey} onChange={setLayoutKey} />
+                  {layoutKey && <p className="mt-2 text-xs text-[var(--d-sage)]">{layoutOf(layoutKey)?.note}</p>}
+                </>}
+
+                <FieldLabel className={segment === 'residential' ? 'mt-6' : ''}>Building</FieldLabel>
+                <ChipGroup>
+                  {Object.entries(BUILDING_ERAS).map(([k, label]) => (
+                    <Chip key={k} name="era" value={k} checked={buildingEra === k} onChange={() => setBuildingEra(k)}>{label}</Chip>
+                  ))}
+                </ChipGroup>
+
+                <div className="mt-6 grid gap-5 md:grid-cols-2">
+                  <div>
+                    <FieldLabel>Quote on your current floorplan</FieldLabel>
+                    <FileDrop
+                      id="floorplan-drop" multiple maxFiles={4} accept={PLAN_ACCEPT} maxSize={MAX_FILE} compact
+                      title="Drop your floorplan or browse" hint="PDF, photo, or DWG · up to 25 MB"
+                      files={plans} onFiles={f => addFiles(f, 'floorplan')} onFileRemove={removeUpload} onRetry={startUpload}
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel>Compare a quote you're holding</FieldLabel>
+                    <FileDrop
+                      id="compare-drop" multiple maxFiles={3} accept={QUOTE_ACCEPT} maxSize={MAX_FILE} compact
+                      title="Drop the other quote or browse" hint="PDF, photo, Word or Excel · up to 25 MB"
+                      files={quotesHeld} onFiles={f => addFiles(f, 'competing_quote')} onFileRemove={removeUpload} onRetry={startUpload}
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-6 rounded-xl border-2 border-[var(--d-ivory)]/35 bg-[var(--d-forest-2)] p-4">
+                  <Toggle checked={wantsRendering} onChange={setWantsRendering}>
+                    <span><span className="font-semibold text-[var(--d-ivory)]">Add a rendering to my quote</span><span className="block text-xs text-[var(--d-sage)]">See the finished space before you commit. Sent with your detailed quote.</span></span>
+                  </Toggle>
+                  {wantsRendering && (
+                    <div className="mt-4 grid gap-4 sm:grid-cols-[180px,1fr]">
+                      <div>
+                        <input type="file" accept="image/*" className="sr-only" ref={photo.fileInputRef} onChange={photo.handleFileChange} aria-label="Room photo" />
+                        {!photo.previewUrl ? (
+                          <button type="button" onClick={photo.handleThumbnailClick}
+                            onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f?.type.startsWith('image/')) photo.handleFile(f); }}
+                            className="flex h-36 w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-[var(--d-ivory)]/45 bg-[var(--d-forest)] text-center hover:border-[var(--d-ivory)]/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--d-brick)]">
+                            <span className="rounded-full bg-[var(--d-forest-2)] p-2.5"><ImagePlus className="h-5 w-5 text-[var(--d-mist)]" /></span>
+                            <span className="text-xs font-medium text-[var(--d-ivory)]">Photo of the room today</span>
+                            <span className="text-[11px] text-[var(--d-sage)]">optional</span>
+                          </button>
+                        ) : (
+                          <div className="group relative h-36 overflow-hidden rounded-lg border border-[var(--d-hair)]">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={photo.previewUrl} alt="Your room" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                            <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/40 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                              <button type="button" onClick={photo.handleThumbnailClick} aria-label="Replace photo" className="grid h-9 w-9 place-items-center rounded-md bg-[var(--d-ivory)] text-[#12322C]"><Upload className="h-4 w-4" /></button>
+                              <button type="button" onClick={photo.handleRemove} aria-label="Remove photo" className="grid h-9 w-9 place-items-center rounded-md bg-[var(--d-brick)] text-white"><Trash2 className="h-4 w-4" /></button>
+                            </div>
+                            <span className="absolute bottom-1.5 left-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px]">
+                              {roomPhoto.status === 'uploading' ? 'Uploading…' : roomPhoto.status === 'done' ? 'Uploaded' : roomPhoto.status === 'error' ? 'Upload failed' : ''}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <label htmlFor="render-notes" className="mb-1 block text-xs text-[var(--d-sage)]">What should it look like? (finishes, colors, a link to a photo you like)</label>
+                        <textarea id="render-notes" rows={5} maxLength={1000} value={renderingNotes} onChange={e => setRenderingNotes(e.target.value)}
+                          placeholder="e.g. white oak floors, matte black fixtures, zellige tile in the shower"
+                          className="w-full rounded-md border-2 border-[var(--d-ivory)]/45 bg-[var(--d-forest)] px-3 py-2 text-sm text-[var(--d-ivory)] placeholder:text-[var(--d-sage)]/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--d-brick)]" />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </FormSection>
+
+              <FormSection n="4" label="Timing">
                 <FieldLabel>Lease status</FieldLabel>
                 <ChipGroup>
                   <Chip name="lease" value="" checked={!contact.leaseStatus} onChange={() => setContact(c => ({ ...c, leaseStatus: '' }))}>Prefer not to say</Chip>
@@ -326,14 +507,17 @@ function Quote() {
               {/* Section 4 "You" — only the screen that asks for contact info, per spec. */}
               {result && (
                 <form onSubmit={saveQuote} className="mt-6 space-y-3 rounded-xl border border-[var(--d-hair)] bg-[var(--d-forest-2)] p-6">
-                  <div className="text-xs uppercase tracking-[0.2em] text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>4 · You</div>
+                  <div className="text-xs uppercase tracking-[0.2em] text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>5 · You</div>
                   <p className="text-xs text-[var(--d-sage)]">We'll email the full breakdown and reach out within 2 business hours.</p>
+                  {(plans.length > 0 || quotesHeld.length > 0 || wantsRendering) && (
+                    <p className="text-xs text-[var(--d-mist)]">Sending with it: {[plans.length && `${plans.length} floorplan${plans.length > 1 ? 's' : ''}`, quotesHeld.length && `${quotesHeld.length} quote${quotesHeld.length > 1 ? 's' : ''} to compare`, wantsRendering && 'a rendering request'].filter(Boolean).join(', ')}.</p>
+                  )}
                   <TextField label="Name" required value={contact.contactName} onChange={v => setContact(c => ({ ...c, contactName: v }))} />
                   <TextField label="Email" type="email" value={contact.contactEmail} onChange={v => setContact(c => ({ ...c, contactEmail: v }))} />
                   <TextField label="Phone" value={contact.contactPhone} onChange={v => setContact(c => ({ ...c, contactPhone: v }))} />
                   <TextField label="Company (optional)" value={contact.company} onChange={v => setContact(c => ({ ...c, company: v }))} />
                   <button type="submit" disabled={busy} className="flex h-12 w-full items-center justify-center rounded-full bg-[var(--d-brick)] text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60">
-                    {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Send me the breakdown
+                    {(busy || stillUploading) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {stillUploading ? 'Finishing uploads…' : 'Send me the breakdown'}
                   </button>
                 </form>
               )}
@@ -396,11 +580,12 @@ function Toggle({ checked, onChange, children }) {
 }
 
 function TextField({ label, value, onChange, type = 'text', required = false }) {
+  const id = useId();
   return (
     <div>
-      <label className="mb-1 block text-xs text-[var(--d-sage)]">{label}</label>
+      <label htmlFor={id} className="mb-1 block text-xs text-[var(--d-sage)]">{label}</label>
       <input
-        type={type} required={required} value={value} onChange={e => onChange(e.target.value)}
+        id={id} type={type} required={required} value={value} onChange={e => onChange(e.target.value)}
         className="w-full rounded-md border border-[var(--d-hair)] bg-[var(--d-forest)] px-3 py-2 text-sm text-[var(--d-ivory)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--d-brick)]"
       />
     </div>

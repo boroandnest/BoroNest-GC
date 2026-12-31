@@ -9,6 +9,7 @@ import { projectPublic, projectStaff } from '@/lib/quote/project';
 import { readQuoteInput, InputError } from '@/lib/quote/input';
 import { routeCta } from '@/lib/quote/cta';
 import { generatePublicRef } from '@/lib/quote/ref';
+import { readQuoteExtras } from '@/lib/quote/layouts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,6 +43,17 @@ export const POST = route(async ({ request }) => {
     throw new HttpError(422, 'Name and an email or phone are required');
   }
   const leaseStatus = LEASE_STATUSES.includes(body.leaseStatus) ? body.leaseStatus : null;
+  const extras = readQuoteExtras(body);
+
+  // Files uploaded on the price guide in the last day and not yet claimed by
+  // another quote. Ids the prospect didn't upload just don't match.
+  const files = await getCollection('files');
+  const since = new Date(Date.now() - 24 * 3600000);
+  const attachments = extras.attachmentIds.length
+    ? await files.find({ id: { $in: extras.attachmentIds }, kind: 'quote_attachment', quoteId: null, uploadedAt: { $gte: since } })
+        .project({ _id: 0, id: 1, purpose: 1, filename: 1, size: 1, type: 1 }).toArray()
+    : [];
+  const holdingCompetingBid = !!body.holdingCompetingBid || attachments.some(a => a.purpose === 'competing_quote');
 
   let result;
   try {
@@ -50,7 +62,7 @@ export const POST = route(async ({ request }) => {
     if (e instanceof QuoteError) throw new HttpError(422, e.message);
     throw e;
   }
-  const cta = routeCta({ result, holdingCompetingBid: !!body.holdingCompetingBid, multiUnit: !!body.multiUnit });
+  const cta = routeCta({ result, holdingCompetingBid, multiUnit: !!body.multiUnit });
 
   const doc = {
     id: uuid(),
@@ -68,7 +80,11 @@ export const POST = route(async ({ request }) => {
     company: str(body.company, 200) || null,
     leaseStatus, targetOpen: str(body.targetOpen, 20) || null,
     source: str(body.source, 60) || 'organic',
-    cta, holdingCompetingBid: !!body.holdingCompetingBid, multiUnit: !!body.multiUnit,
+    cta, holdingCompetingBid, multiUnit: !!body.multiUnit,
+    layoutKey: extras.layoutKey, buildingEra: extras.buildingEra,
+    attachments: attachments.map(a => ({ id: a.id, purpose: a.purpose, filename: a.filename, size: a.size, type: a.type })),
+    wantsComparison: extras.wantsComparison || attachments.some(a => a.purpose === 'competing_quote'),
+    rendering: extras.wantsRendering ? { requested: true, notes: extras.renderingNotes, status: 'requested' } : null,
     status: 'captured',
     projectId: null,
     createdAt: new Date(), updatedAt: null
@@ -81,5 +97,13 @@ export const POST = route(async ({ request }) => {
     throw e;
   }
 
-  return json({ publicRef: doc.publicRef, cta, result: projectPublic(serializeQuote(result)) }, 201);
+  if (attachments.length) {
+    await files.updateMany({ id: { $in: attachments.map(a => a.id) }, quoteId: null }, { $set: { quoteId: doc.id } });
+  }
+
+  return json({
+    publicRef: doc.publicRef, cta, result: projectPublic(serializeQuote(result)),
+    attachments: doc.attachments.map(a => ({ purpose: a.purpose, filename: a.filename })),
+    rendering: !!doc.rendering, layoutKey: doc.layoutKey, buildingEra: doc.buildingEra
+  }, 201);
 });

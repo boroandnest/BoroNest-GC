@@ -10,7 +10,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Loader2, Plus, ArrowRight } from 'lucide-react';
+import { Loader2, Plus, ArrowRight, FolderPlus, UserPlus, Calculator, Building2, Receipt as ReceiptIcon, Tags } from 'lucide-react';
+import CreateMenu from '@/components/brand/create-menu';
+import { ProjectProgress } from '@/components/brand/staged-progress';
 import { ROLE_LABELS } from '@/lib/api-helpers';
 import { formatMoney } from '@/lib/format';
 import Pill from '@/components/brand/pill';
@@ -30,7 +32,18 @@ const AREAS = [
   { href: '/admin/quote', label: 'Rate card' },
   { href: '/admin/settings', label: 'Site settings' },
   { href: '/admin/team', label: 'Team access' },
-  { href: '/admin/materials', label: 'Materials & pricing' }
+  { href: '/admin/materials', label: 'Materials & pricing' },
+  { href: '/admin/quotes', label: 'Quote requests' }
+];
+
+// The "Create new" menu (staff only).
+const CREATE_ITEMS = [
+  { label: 'Project', icon: FolderPlus, onClick: () => { const el = document.getElementById('create-project'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.querySelector('input')?.focus({ preventScroll: true }); } },
+  { label: 'Team member', icon: UserPlus, href: '/admin/team' },
+  { label: 'Materials quote', icon: Calculator, href: '/admin/materials' },
+  { label: 'Building', icon: Building2, href: '/admin/buildings' },
+  { label: 'Rate card', icon: Tags, href: '/admin/quote' },
+  { label: 'Quote requests', icon: ReceiptIcon, href: '/admin/quotes' }
 ];
 
 // The console renders figures; it never computes them. Every number below
@@ -107,8 +120,13 @@ export default function AdminPage() {
       <SiteNav />
       <div className="container py-8">
         <div className="mb-8">
-          <SectionLabel className="text-forest">{team ? 'Team' : 'Internal'}</SectionLabel>
-          <h1 className="mt-2 text-3xl tracking-tight">PM Console</h1>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <SectionLabel className="text-forest">{team ? 'Team' : 'Internal'}</SectionLabel>
+              <h1 className="mt-2 text-3xl tracking-tight">PM Console</h1>
+            </div>
+            {!team && <CreateMenu items={CREATE_ITEMS} />}
+          </div>
           <p className="mt-1 text-sm text-muted-foreground">
             Everything across every project. {data
               ? (data.problemCount || data.warnCount)
@@ -207,7 +225,7 @@ export default function AdminPage() {
                 <tr className="border-b border-border text-left">
                   <th className="pb-2"><SectionLabel>Code</SectionLabel></th>
                   <th className="pb-2"><SectionLabel>Project</SectionLabel></th>
-                  <th className="pb-2"><SectionLabel>Phase</SectionLabel></th>
+                  <th className="pb-2"><SectionLabel>Progress</SectionLabel></th>
                   {!team && <th className="pb-2 text-right"><SectionLabel>Ceiling</SectionLabel></th>}
                   {!team && <th className="pb-2 text-right"><SectionLabel>Contingency</SectionLabel></th>}
                   <th />
@@ -224,7 +242,7 @@ export default function AdminPage() {
                         <div className="font-medium">{p.name}</div>
                         <div className="text-xs text-muted-foreground">{p.clientEmail || 'No client invited'}</div>
                       </td>
-                      <td className="py-3">{p.phase ? <Pill tone="neutral">{p.phase}</Pill> : '—'}</td>
+                      <td className="min-w-[220px] py-3 pr-4"><ProjectProgress project={p} size="sm" showLabels={false} /></td>
                       {!team && <td className="py-3 text-right data-mono">{f ? formatMoney(f.adjustedCeiling, { cents: false }) : '—'}</td>}
                       {!team && <td className="py-3 text-right">
                         {!f ? '—' : !f.contingencyConfigured ? (
@@ -289,7 +307,7 @@ export default function AdminPage() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card id="create-project">
             <CardHeader><CardTitle className="text-base">Create project</CardTitle><CardDescription>Add scope lines and invite parties from the project page.</CardDescription></CardHeader>
             <CardContent>
               <form onSubmit={createProject} className="space-y-3">

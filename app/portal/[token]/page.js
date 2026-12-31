@@ -5,8 +5,8 @@ import { useParams } from 'next/navigation';
 import { Loader2, ShieldCheck, MapPin, Calendar, DollarSign, FileText, CheckCircle2, Circle, Clock, Building2, AlertTriangle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { formatMoney } from '@/lib/format';
+import { ProjectProgress } from '@/components/brand/staged-progress';
 
-const PHASES = ['Discovery', 'Design', 'Permitting', 'Procurement', 'Construction', 'Punch List', 'Close-Out'];
 
 export default function BoardPortal() {
   const params = useParams();
@@ -35,7 +35,6 @@ export default function BoardPortal() {
   if (!data) return <div className="flex min-h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
 
   const { project: p, milestones, documents, photos, changeOrders } = data;
-  const currentIdx = PHASES.indexOf(p.phase);
 
   return (
     <div className="min-h-screen bg-background">
@@ -78,17 +77,9 @@ export default function BoardPortal() {
             </div>
           </div>
 
-          {/* Phase stepper */}
+          {/* Staged progress — same bar the project team sees. */}
           <div className="mt-6">
-            <div className="flex justify-between text-xs text-muted-foreground"><span>Phase progression</span><span>{p.percentComplete}% complete</span></div>
-            <div className="mt-3 flex gap-1">
-              {PHASES.map((ph, i) => (
-                <div key={ph} className="flex-1">
-                  <div className={`h-1.5 rounded-full ${i <= currentIdx ? 'bg-primary' : 'bg-muted'}`} />
-                  <div className={`mt-1.5 text-[10px] font-medium uppercase tracking-wider ${i === currentIdx ? 'text-primary' : i <= currentIdx ? 'text-foreground' : 'text-muted-foreground'}`}>{ph}</div>
-                </div>
-              ))}
-            </div>
+            <ProjectProgress project={p} />
           </div>
 
           <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">

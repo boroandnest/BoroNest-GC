@@ -14,10 +14,15 @@ import { Loader2, ArrowLeft, MapPin, DollarSign, Users, Calendar, FileText, Came
 import { motion } from 'framer-motion';
 import { formatMoney, formatQty } from '@/lib/format';
 import CoStatus from '@/components/co-status';
+import { ProjectProgress } from '@/components/brand/staged-progress';
+import Folder from '@/components/brand/folder';
+import EmptyState from '@/components/brand/empty-state';
+
+const FOLDER_COLORS = { 'Building & Board': 'sand', Contracts: 'forest', Drawings: 'slate', Permits: 'brick', 'Change Orders': 'sage', Invoices: 'ivory', Other: 'forest' };
+import { PHASES } from '@/lib/projects/phases';
 import DensityCard from '@/components/density-card';
 import { DOC_TYPES, DOC_GROUPS, BUILDING_KINDS, FILINGS, checklist, docType, typeOf } from '@/lib/documents/catalog';
 
-const PHASES = ['Discovery', 'Design', 'Permitting', 'Procurement', 'Construction', 'Punch List', 'Close-Out'];
 
 export default function ProjectHub() {
   const params = useParams();
@@ -134,23 +139,9 @@ export default function ProjectHub() {
             </div>
           </div>
 
-          {/* Phase stepper */}
+          {/* Staged progress — the same bar the client, subs, B&N team and board portal see. */}
           <div className="mt-6">
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>Phase progression</span><span>{p.percentComplete}% complete</span>
-            </div>
-            <div className="mt-3 flex gap-1">
-              {PHASES.map((ph, i) => {
-                const currentIdx = PHASES.indexOf(p.phase);
-                const active = i <= currentIdx;
-                return (
-                  <div key={ph} className="flex-1">
-                    <div className={`h-1.5 rounded-full ${active ? 'bg-primary' : 'bg-muted'}`} />
-                    <div className={`mt-1.5 text-[10px] font-medium uppercase tracking-wider ${i === currentIdx ? 'text-[var(--d-brick-lo)]' : active ? 'text-foreground' : 'text-muted-foreground'}`}>{ph}</div>
-                  </div>
-                );
-              })}
-            </div>
+            <ProjectProgress project={p} />
           </div>
 
           <div className="mt-4 flex flex-wrap gap-2">
@@ -618,8 +609,30 @@ function DocumentsView({ project, documents, onRefresh, canReview }) {
         </CardContent>
       </Card>
 
+      {/* One folder per document group. A full folder jumps to its list; an
+          empty one opens the file picker with that group's first type set. */}
+      <div className="flex gap-4 overflow-x-auto pb-2" aria-label="Document folders">
+        {DOC_GROUPS.filter(g => isInvoiceAllowed || g !== 'Invoices').map(g => {
+          const n = documents.filter(d => typeOf(d).group === g).length;
+          return (
+            <div key={g} className={`flex flex-col items-center gap-1.5 ${n ? '' : 'opacity-60 hover:opacity-100'}`}>
+              <Folder size="sm" color={FOLDER_COLORS[g] || 'forest'} count={n} title={n ? `${g}: ${n} document${n > 1 ? 's' : ''}` : `Upload to ${g}`}
+                onClick={() => {
+                  if (n) { document.getElementById(`docs-${g.replace(/\W+/g, '-')}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+                  const first = DOC_TYPES.find(t => t.group === g);
+                  if (first) setDocTypeKey(first.key);
+                  fileRef.current?.click();
+                }} />
+              <span className="max-w-[96px] text-center text-[11px] font-medium leading-tight text-[var(--d-mist)]">{g}<span className="block text-[var(--d-sage)]">{n ? `${n} file${n > 1 ? 's' : ''}` : 'Empty'}</span></span>
+            </div>
+          );
+        })}
+      </div>
+
+      {documents.length === 0 && <EmptyState type="documents" compact onAction={() => fileRef.current?.click()} />}
+
       {groups.map(({ g, items }) => (
-        <Card key={g}>
+        <Card key={g} id={`docs-${g.replace(/\W+/g, '-')}`} className="scroll-mt-24">
           <CardHeader><CardTitle className="text-sm uppercase tracking-widest text-muted-foreground">{g}</CardTitle></CardHeader>
           <CardContent className="space-y-2">
             {items.map(d => (

@@ -1,0 +1,18 @@
+import { getCollection } from '@/lib/mongo';
+import { route, json, requireStaff } from '@/lib/api';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+// Staff inbox of quotes saved on the price guide: contact, the range they
+// saw, layout pick, uploaded floorplans / competing quotes, rendering asks.
+export const GET = route(async ({ user, url }) => {
+  requireStaff(user);
+  const filter = {};
+  if (url.searchParams.get('rendering') === '1') filter['rendering.requested'] = true;
+  if (url.searchParams.get('files') === '1') filter['attachments.0'] = { $exists: true };
+  const quotes = await (await getCollection('rate_quotes'))
+    .find(filter, { projection: { _id: 0 } })
+    .sort({ createdAt: -1 }).limit(150).toArray();
+  return json({ quotes });
+});

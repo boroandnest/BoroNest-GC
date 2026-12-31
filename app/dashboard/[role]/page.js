@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import SiteNav from '@/components/site-nav';
 import DNav from '@/components/redesign/d-nav';
+import { ProjectProgress } from '@/components/brand/staged-progress';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -174,10 +175,7 @@ function ProjectCard({ p, showParty = 'pm' }) {
         <div><div className="text-muted-foreground">{showParty === 'pm' ? 'PM' : 'Type'}</div><div className="truncate font-semibold">{showParty === 'pm' ? p.pmName : p.type}</div></div>
       </div>
       <div className="mt-4">
-        <div className="flex justify-between text-xs text-muted-foreground"><span>Progress</span><span>{p.percentComplete}%</span></div>
-        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary" style={{ width: `${p.percentComplete}%` }} />
-        </div>
+        <ProjectProgress project={p} size="sm" showLabels={false} />
       </div>
       <div className="mt-4 inline-flex items-center text-xs font-medium text-primary opacity-0 group-hover:opacity-100 transition">Open project <ArrowRight className="ml-1 h-3 w-3" /></div>
     </Link>
@@ -210,10 +208,7 @@ function ClientView({ projects, user }) {
               </div>
             </div>
             <div className="mt-5">
-              <div className="flex justify-between text-xs text-muted-foreground"><span>Overall progress</span><span>{primary.percentComplete}%</span></div>
-              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
-                <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${primary.percentComplete}%` }} />
-              </div>
+              <ProjectProgress project={primary} />
             </div>
           </div>
           <CardContent className="grid gap-4 p-6 md:grid-cols-3">

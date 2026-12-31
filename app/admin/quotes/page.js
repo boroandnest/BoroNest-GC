@@ -1,0 +1,189 @@
+'use client';
+
+// Quote requests from the price guide (staff only). Each request shows the
+// range the prospect saw as a B&N receipt, the layout they picked, the
+// floorplans / competing quotes they uploaded, and any rendering request,
+// which staff move from requested → in progress → sent.
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import SiteNav from '@/components/site-nav';
+import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
+import { ArrowLeft, Download, Image as ImageIcon, Loader2, Mail, Phone } from 'lucide-react';
+import Receipt from '@/components/brand/receipt';
+import EmptyState from '@/components/brand/empty-state';
+import { LayoutPlan } from '@/components/brand/floorplan-picker';
+import { ATTACHMENT_PURPOSES, BUILDING_ERAS, layoutOf } from '@/lib/quote/layouts';
+import { formatMoney } from '@/lib/format';
+
+const STATUS_LABELS = { captured: 'New', contacted: 'Contacted', walkthrough: 'Walkthrough booked', won: 'Won', lost: 'Lost' };
+const RENDER_LABELS = { requested: 'Requested', in_progress: 'In progress', sent: 'Sent' };
+const FILTERS = [['all', 'All'], ['rendering', 'Rendering requested'], ['files', 'Has files']];
+
+const range = r => !r ? '' : r.noPublishedBand ? 'Case by case' : r.openEnded ? `From ${formatMoney(r.totalLo, { cents: false })}` : `${formatMoney(r.totalLo, { cents: false })}–${formatMoney(r.totalHi, { cents: false })}`;
+const titleCase = k => (k || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+const when = d => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+export default function QuoteRequestsPage() {
+  const [quotes, setQuotes] = useState(null);
+  const [filter, setFilter] = useState('all');
+  const [selectedId, setSelectedId] = useState(null);
+
+  async function load(f = filter) {
+    const qs = f === 'rendering' ? '?rendering=1' : f === 'files' ? '?files=1' : '';
+    const r = await fetch(`/api/admin/quotes${qs}`);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { toast.error(d.error || 'Could not load quote requests'); setQuotes([]); return; }
+    setQuotes(d.quotes);
+    setSelectedId(id => (d.quotes.some(q => q.id === id) ? id : d.quotes[0]?.id || null));
+  }
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const q = useMemo(() => quotes?.find(x => x.id === selectedId) || null, [quotes, selectedId]);
+
+  async function patch(body) {
+    const r = await fetch(`/api/admin/quotes/${q.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { toast.error(d.error || 'Could not update'); return; }
+    setQuotes(list => list.map(x => (x.id === d.quote.id ? d.quote : x)));
+    toast.success('Updated');
+  }
+
+  return (
+    <>
+      <SiteNav />
+      <div className="container py-8">
+        <Link href="/admin" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> PM Console</Link>
+        <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-3xl tracking-tight">Quote requests</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Saved from the price guide, with floorplans, quotes to compare and rendering requests.</p>
+          </div>
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter quote requests">
+            {FILTERS.map(([k, label]) => (
+              <button key={k} role="tab" aria-selected={filter === k} onClick={() => { setFilter(k); load(k); }}
+                className={`rounded-full border-2 px-3 py-1.5 text-xs font-semibold ${filter === k ? 'border-[var(--d-brick)] bg-[var(--d-brick)] text-white' : 'border-[var(--d-ivory)]/40 text-[var(--d-mist)] hover:border-[var(--d-ivory)]/80'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {!quotes ? (
+          <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-[var(--d-brick-lo)]" /></div>
+        ) : quotes.length === 0 ? (
+          <EmptyState type="quotes" className="mt-8" actionHref="/quote" />
+        ) : (
+          <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr),minmax(0,1.4fr)]">
+            <ul className="space-y-2" aria-label="Quote requests">
+              {quotes.map(x => (
+                <li key={x.id}>
+                  <button onClick={() => setSelectedId(x.id)} aria-current={x.id === selectedId}
+                    className={`w-full rounded-xl border-2 p-4 text-left transition-colors ${x.id === selectedId ? 'border-[var(--d-brick)] bg-[var(--d-brick)]/10' : 'border-[var(--d-ivory)]/25 bg-[var(--d-forest-2)] hover:border-[var(--d-ivory)]/60'}`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold">{x.contactName}</div>
+                        <div className="truncate text-xs text-muted-foreground">{titleCase(x.conceptKey)} · {range(x.result)}</div>
+                      </div>
+                      <span className="shrink-0 text-[11px] text-muted-foreground">{when(x.createdAt)}</span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <Tag>{STATUS_LABELS[x.status] || x.status}</Tag>
+                      {x.rendering?.requested && <Tag tone="brick">Rendering · {RENDER_LABELS[x.rendering.status] || 'Requested'}</Tag>}
+                      {x.attachments?.length > 0 && <Tag>{x.attachments.length} file{x.attachments.length > 1 ? 's' : ''}</Tag>}
+                      {x.layoutKey && <Tag>{layoutOf(x.layoutKey)?.label}</Tag>}
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+
+            {q && <Detail q={q} onPatch={patch} />}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Tag({ children, tone }) {
+  return <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${tone === 'brick' ? 'bg-[var(--d-brick)]/20 text-[var(--d-brick-lo)]' : 'bg-white/10 text-[var(--d-mist)]'}`}>{children}</span>;
+}
+
+function Detail({ q, onPatch }) {
+  const layout = layoutOf(q.layoutKey);
+  const items = [
+    { id: 'pkg', name: titleCase(q.conceptKey) || 'Project', description: [q.serviceTierKey, q.sqft ? `${Number(q.sqft).toLocaleString()} sf` : null, q.borough === 'manhattan' ? 'Manhattan' : q.borough === 'outer' ? 'Outer borough' : null].filter(Boolean).join(' · '), display: range(q.result) },
+    ...(layout ? [{ id: 'layout', name: `Layout: ${layout.label}`, description: layout.sqft, display: 'Noted' }] : []),
+    ...(q.buildingEra ? [{ id: 'era', name: `Building: ${BUILDING_ERAS[q.buildingEra]}`, display: 'Noted' }] : []),
+    ...(q.attachments || []).map(a => ({ id: a.id, name: ATTACHMENT_PURPOSES[a.purpose] || 'File', description: a.filename, display: a.purpose === 'competing_quote' ? 'Compare' : 'Received' })),
+    ...(q.rendering?.requested ? [{ id: 'render', name: 'Rendering of the finished space', description: RENDER_LABELS[q.rendering.status], display: 'Requested' }] : [])
+  ];
+  return (
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr),380px]">
+      <div className="space-y-5">
+        <section className="rounded-xl border-2 border-[var(--d-ivory)]/25 bg-[var(--d-forest-2)] p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">{q.contactName}</h2>
+              {q.company && <div className="text-sm text-muted-foreground">{q.company}</div>}
+              <div className="mt-2 flex flex-wrap gap-3 text-sm">
+                {q.contactEmail && <a href={`mailto:${q.contactEmail}?subject=Your Boro%26Nest estimate ${q.publicRef}`} className="inline-flex items-center gap-1 underline"><Mail className="h-3.5 w-3.5" />{q.contactEmail}</a>}
+                {q.contactPhone && <a href={`tel:${q.contactPhone}`} className="inline-flex items-center gap-1 underline"><Phone className="h-3.5 w-3.5" />{q.contactPhone}</a>}
+              </div>
+            </div>
+            <label className="text-xs text-muted-foreground">Status
+              <select value={q.status} onChange={e => onPatch({ status: e.target.value })} className="mt-1 block rounded-md border-2 border-[var(--d-ivory)]/45 bg-[var(--d-forest)] px-2 py-1.5 text-sm text-[var(--d-ivory)]">
+                {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="mt-3 text-xs text-muted-foreground">Ref {q.publicRef} · {when(q.createdAt)} · CTA {q.cta?.replace(/_/g, ' ')}{q.targetOpen ? ` · target ${q.targetOpen}` : ''}</div>
+        </section>
+
+        {layout && (
+          <section className="rounded-xl border-2 border-[var(--d-ivory)]/25 bg-[var(--d-forest-2)] p-5">
+            <h3 className="text-sm font-semibold">Layout they picked: {layout.label}</h3>
+            <div className="mt-3 grid gap-4 sm:grid-cols-[200px,1fr]">
+              <div className="self-start rounded-md bg-[var(--d-paper)] p-2 text-[#12322C]"><LayoutPlan plan={layout.plan} className="h-auto w-full" /></div>
+              <p className="text-sm text-[var(--d-mist)]">{layout.sqft} · {layout.rooms}<br />{layout.note}</p>
+            </div>
+          </section>
+        )}
+
+        <section className="rounded-xl border-2 border-[var(--d-ivory)]/25 bg-[var(--d-forest-2)] p-5">
+          <h3 className="text-sm font-semibold">Files</h3>
+          {(q.attachments || []).length === 0 ? <p className="mt-2 text-sm text-muted-foreground">No files uploaded.</p> : (
+            <ul className="mt-3 space-y-2">
+              {q.attachments.map(a => (
+                <li key={a.id} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--d-hair)] px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">{a.filename}</div>
+                    <div className="text-xs text-muted-foreground">{ATTACHMENT_PURPOSES[a.purpose]}</div>
+                  </div>
+                  <Button asChild size="sm" variant="outline"><a href={`/api/files/${a.id}`} target="_blank" rel="noreferrer"><Download className="mr-1 h-3.5 w-3.5" /> Open</a></Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {q.rendering?.requested && (
+          <section className="rounded-xl border-2 border-[var(--d-brick)]/60 bg-[var(--d-brick)]/10 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="inline-flex items-center gap-2 text-sm font-semibold"><ImageIcon className="h-4 w-4" /> Rendering requested</h3>
+              <select value={q.rendering.status || 'requested'} onChange={e => onPatch({ renderingStatus: e.target.value })} aria-label="Rendering status"
+                className="rounded-md border-2 border-[var(--d-ivory)]/45 bg-[var(--d-forest)] px-2 py-1.5 text-sm text-[var(--d-ivory)]">
+                {Object.entries(RENDER_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </div>
+            <p className="mt-2 whitespace-pre-wrap text-sm text-[var(--d-mist)]">{q.rendering.notes || 'No style notes given.'}</p>
+          </section>
+        )}
+      </div>
+
+      <Receipt reference={q.publicRef} kicker="their estimate" metaRight={new Date(q.createdAt).toLocaleDateString('en-US')} items={items}
+        total={{ label: q.result?.priceBasis === 'project' ? 'Package price' : 'Estimated range', display: range(q.result) }} />
+    </div>
+  );
+}

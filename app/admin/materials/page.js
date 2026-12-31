@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { Loader2, Search, Plus, Trash2, Printer, Save, ExternalLink, ChevronDown, ChevronRight } from 'lucide-react';
 import { priceQuote, DEFAULTS } from '@/lib/materials/quote';
+import EmptyState from '@/components/brand/empty-state';
 
 const money = (n) => (Number(n) || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -129,7 +130,7 @@ export default function MaterialsPage() {
                 <Button type="submit" variant="outline">Search</Button>
               </form>
               {!pulls ? <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin" /></div>
-                : pulls.length === 0 ? <p className="py-4 text-sm text-muted-foreground">No pulls yet.</p>
+                : pulls.length === 0 ? <EmptyState type={filter ? 'search' : 'generic'} compact title={filter ? 'No pulls match' : 'No price pulls yet'} description={filter ? 'Try a different product name.' : canPull ? 'Search a product above to pull live supplier prices.' : 'An admin or Team Lead pulls live prices; they show here once pulled.'} actionLabel={null} />
                 : <div className="divide-y divide-border">
                   {pulls.map(p => (
                     <div key={p.id} className="py-2">
