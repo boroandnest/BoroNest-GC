@@ -43,10 +43,10 @@ export default function PricingPage() {
           <div className="mx-auto max-w-2xl text-center">
             <div className="text-xs uppercase tracking-[0.2em] text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>Build Packages</div>
             <h1 className="mt-3 font-[900] tracking-tight" style={{ fontFamily: 'var(--font-archivo)', fontSize: 'clamp(32px, 5vw, 52px)' }}>
-              Pick how much we carry for you.
+              No-headache pricing.
             </h1>
             <p className="mt-4 text-[var(--d-mist)]">
-              Apartment, house or storefront, every package is delivered under one Guaranteed Maximum Price. The difference is how much of the path to move-in or opening day (board approvals, filing, design, procurement) sits inside that one contract with us.
+              We package the work so you don’t have to piece it together. Pick a package, get one fixed price, and let us handle as much as you want: board approvals, permits, design and buying. Apartment, house or storefront, it’s all under one Guaranteed Maximum Price.
             </p>
           </div>
 
