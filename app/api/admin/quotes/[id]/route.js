@@ -27,6 +27,23 @@ export const PATCH = route(async ({ request, params, user }) => {
     set['rendering.updatedBy'] = user?.name || user?.email || 'staff';
   }
   if (body.staffNote !== undefined) set.staffNote = str(body.staffNote, 2000) || null;
-  await quotes.updateOne({ id }, { $set: set });
+  if (body.followUpAt !== undefined) {
+    if (body.followUpAt === null || body.followUpAt === '') set.followUpAt = null;
+    else {
+      const d = new Date(body.followUpAt);
+      if (Number.isNaN(d.getTime())) throw new HttpError(422, 'Invalid follow-up date');
+      set.followUpAt = d;
+    }
+  }
+  const update = { $set: set };
+  // Logging a follow-up records who reached out and how, and moves a new
+  // request to "contacted".
+  if (body.logFollowUp) {
+    const how = ['call', 'email', 'text', 'meeting'].includes(body.logFollowUp.method) ? body.logFollowUp.method : 'call';
+    update.$push = { followUps: { at: new Date(), by: user?.name || user?.email || 'staff', method: how, note: str(body.logFollowUp.note, 1000) || null } };
+    set.lastContactAt = new Date();
+    if (q.status === 'captured' && body.status === undefined) set.status = 'contacted';
+  }
+  await quotes.updateOne({ id }, update);
   return json({ quote: await quotes.findOne({ id }, { projection: { _id: 0 } }) });
 });

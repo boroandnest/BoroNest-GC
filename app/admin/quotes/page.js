@@ -9,7 +9,7 @@ import Link from 'next/link';
 import SiteNav from '@/components/site-nav';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { ArrowLeft, Download, Image as ImageIcon, Loader2, Mail, Phone } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Download, Image as ImageIcon, Loader2, Mail, Phone } from 'lucide-react';
 import Receipt from '@/components/brand/receipt';
 import EmptyState from '@/components/brand/empty-state';
 import { LayoutPlan } from '@/components/brand/floorplan-picker';
@@ -18,7 +18,20 @@ import { formatMoney } from '@/lib/format';
 
 const STATUS_LABELS = { captured: 'New', contacted: 'Contacted', walkthrough: 'Walkthrough booked', won: 'Won', lost: 'Lost' };
 const RENDER_LABELS = { requested: 'Requested', in_progress: 'In progress', sent: 'Sent' };
-const FILTERS = [['all', 'All'], ['rendering', 'Rendering requested'], ['files', 'Has files']];
+const FILTERS = [['due', 'Follow up due'], ['all', 'All quotes'], ['rendering', 'Rendering requested'], ['files', 'Has files']];
+const OPEN = ['captured', 'contacted', 'walkthrough'];
+
+// "Overdue" / "Today" / "Jan 4" for a quote's follow-up date.
+function followUpState(q) {
+  if (!q.followUpAt || !OPEN.includes(q.status)) return null;
+  const d = new Date(q.followUpAt); const now = new Date();
+  const sod = new Date(now); sod.setHours(0, 0, 0, 0);
+  const eod = new Date(now); eod.setHours(23, 59, 59, 999);
+  if (d < sod) return { label: 'Follow up overdue', tone: 'brick' };
+  if (d <= eod) return { label: 'Follow up today', tone: 'brick' };
+  return { label: `Follow up ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, tone: null };
+}
+const toDateInput = d => (d ? new Date(new Date(d).getTime() - new Date(d).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '');
 
 const range = r => !r ? '' : r.noPublishedBand ? 'Case by case' : r.openEnded ? `From ${formatMoney(r.totalLo, { cents: false })}` : `${formatMoney(r.totalLo, { cents: false })}–${formatMoney(r.totalHi, { cents: false })}`;
 const titleCase = k => (k || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
@@ -26,11 +39,11 @@ const when = d => new Date(d).toLocaleString('en-US', { month: 'short', day: 'nu
 
 export default function QuoteRequestsPage() {
   const [quotes, setQuotes] = useState(null);
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState('due');
   const [selectedId, setSelectedId] = useState(null);
 
   async function load(f = filter) {
-    const qs = f === 'rendering' ? '?rendering=1' : f === 'files' ? '?files=1' : '';
+    const qs = f === 'rendering' ? '?rendering=1' : f === 'files' ? '?files=1' : f === 'due' ? '?due=1' : '';
     const r = await fetch(`/api/admin/quotes${qs}`);
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { toast.error(d.error || 'Could not load quote requests'); setQuotes([]); return; }
@@ -72,7 +85,9 @@ export default function QuoteRequestsPage() {
         {!quotes ? (
           <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-[var(--d-brick-lo)]" /></div>
         ) : quotes.length === 0 ? (
-          <EmptyState type="quotes" className="mt-8" actionHref="/quote" />
+          filter === 'due'
+          ? <EmptyState type="inbox" className="mt-8" title="No follow-ups due" description="Every open quote has been followed up. New quotes come due the next business day." actionLabel="See all quotes" onAction={() => { setFilter('all'); load('all'); }} />
+          : <EmptyState type="quotes" className="mt-8" actionHref="/quote" />
         ) : (
           <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr),minmax(0,1.4fr)]">
             <ul className="space-y-2" aria-label="Quote requests">
@@ -92,6 +107,7 @@ export default function QuoteRequestsPage() {
                       {x.rendering?.requested && <Tag tone="brick">Rendering · {RENDER_LABELS[x.rendering.status] || 'Requested'}</Tag>}
                       {x.attachments?.length > 0 && <Tag>{x.attachments.length} file{x.attachments.length > 1 ? 's' : ''}</Tag>}
                       {x.layoutKey && <Tag>{layoutOf(x.layoutKey)?.label}</Tag>}
+                      {followUpState(x) && <Tag tone={followUpState(x).tone}>{followUpState(x).label}</Tag>}
                     </div>
                   </button>
                 </li>
@@ -110,6 +126,37 @@ function Tag({ children, tone }) {
   return <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${tone === 'brick' ? 'bg-[var(--d-brick)]/20 text-[var(--d-brick-lo)]' : 'bg-white/10 text-[var(--d-mist)]'}`}>{children}</span>;
 }
 
+function FollowUp({ q, onPatch }) {
+  const [method, setMethod] = useState('call');
+  const [note, setNote] = useState('');
+  const state = followUpState(q);
+  const field = 'rounded-md border-2 border-[var(--d-ivory)]/45 bg-[var(--d-forest)] px-2 py-1.5 text-sm text-[var(--d-ivory)]';
+  return (
+    <section className={`rounded-xl border-2 p-5 ${state?.tone ? 'border-[var(--d-brick)]/70 bg-[var(--d-brick)]/10' : 'border-[var(--d-ivory)]/25 bg-[var(--d-forest-2)]'}`}>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h3 className="inline-flex items-center gap-2 text-sm font-semibold"><CalendarClock className="h-4 w-4" /> Follow-up{state ? ` · ${state.label.replace('Follow up ', '')}` : ''}</h3>
+        <label className="text-xs text-muted-foreground">Next follow-up
+          <input type="date" value={toDateInput(q.followUpAt)} onChange={e => onPatch({ followUpAt: e.target.value ? `${e.target.value}T14:00:00Z` : null })} className={`mt-1 block ${field}`} />
+        </label>
+      </div>
+      <form className="mt-3 grid grid-cols-[110px,minmax(0,1fr)] gap-2" onSubmit={async e => { e.preventDefault(); await onPatch({ logFollowUp: { method, note } }); setNote(''); }}>
+        <select value={method} onChange={e => setMethod(e.target.value)} aria-label="How you followed up" className={field}>
+          <option value="call">Call</option><option value="email">Email</option><option value="text">Text</option><option value="meeting">Meeting</option>
+        </select>
+        <input value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder="What happened? e.g. left voicemail" aria-label="Follow-up note" className={field} />
+        <Button type="submit" size="sm" className="col-span-2 justify-self-start">Log follow-up</Button>
+      </form>
+      {(q.followUps || []).length > 0 && (
+        <ol className="mt-3 space-y-1.5 text-sm">
+          {[...q.followUps].reverse().map((f, i) => (
+            <li key={i} className="text-[var(--d-mist)]"><span className="text-muted-foreground">{when(f.at)} · {f.by} · {f.method}</span>{f.note ? ` — ${f.note}` : ''}</li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 function Detail({ q, onPatch }) {
   const layout = layoutOf(q.layoutKey);
   const items = [
@@ -117,7 +164,10 @@ function Detail({ q, onPatch }) {
     ...(layout ? [{ id: 'layout', name: `Layout: ${layout.label}`, description: layout.sqft, display: 'Noted' }] : []),
     ...(q.buildingEra ? [{ id: 'era', name: `Building: ${BUILDING_ERAS[q.buildingEra]}`, display: 'Noted' }] : []),
     ...(q.attachments || []).map(a => ({ id: a.id, name: ATTACHMENT_PURPOSES[a.purpose] || 'File', description: a.filename, display: a.purpose === 'competing_quote' ? 'Compare' : 'Received' })),
-    ...(q.rendering?.requested ? [{ id: 'render', name: 'Rendering of the finished space', description: RENDER_LABELS[q.rendering.status], display: 'Requested' }] : [])
+    ...(q.rendering?.requested ? [
+      { id: 'render', name: 'Rendering of the finished space', description: `${q.rendering.free ? 'First request' : 'Repeat request'} · ${RENDER_LABELS[q.rendering.status] || 'Requested'}`, display: q.rendering.free ? 'Free' : 'Quoted separately' },
+      ...(q.rendering.consultation ? [{ id: 'call', name: 'Phone consultation', display: 'Free' }] : [])
+    ] : [])
   ];
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr),380px]">
@@ -140,6 +190,8 @@ function Detail({ q, onPatch }) {
           </div>
           <div className="mt-3 text-xs text-muted-foreground">Ref {q.publicRef} · {when(q.createdAt)} · CTA {q.cta?.replace(/_/g, ' ')}{q.targetOpen ? ` · target ${q.targetOpen}` : ''}</div>
         </section>
+
+        <FollowUp q={q} onPatch={onPatch} />
 
         {layout && (
           <section className="rounded-xl border-2 border-[var(--d-ivory)]/25 bg-[var(--d-forest-2)] p-5">
@@ -171,7 +223,7 @@ function Detail({ q, onPatch }) {
         {q.rendering?.requested && (
           <section className="rounded-xl border-2 border-[var(--d-brick)]/60 bg-[var(--d-brick)]/10 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="inline-flex items-center gap-2 text-sm font-semibold"><ImageIcon className="h-4 w-4" /> Rendering requested</h3>
+              <h3 className="inline-flex items-center gap-2 text-sm font-semibold"><ImageIcon className="h-4 w-4" /> Rendering requested · {q.rendering.free ? 'free first request + phone consultation' : 'repeat request, quote it separately'}</h3>
               <select value={q.rendering.status || 'requested'} onChange={e => onPatch({ renderingStatus: e.target.value })} aria-label="Rendering status"
                 className="rounded-md border-2 border-[var(--d-ivory)]/45 bg-[var(--d-forest)] px-2 py-1.5 text-sm text-[var(--d-ivory)]">
                 {Object.entries(RENDER_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -182,8 +234,9 @@ function Detail({ q, onPatch }) {
         )}
       </div>
 
-      <Receipt reference={q.publicRef} kicker="their estimate" metaRight={new Date(q.createdAt).toLocaleDateString('en-US')} items={items}
-        total={{ label: q.result?.priceBasis === 'project' ? 'Package price' : 'Estimated range', display: range(q.result) }} />
+      <Receipt reference={q.publicRef} refLabel="QUOTE" kicker="their quote" metaRight={new Date(q.createdAt).toLocaleDateString('en-US')} items={items}
+        total={{ label: q.result?.priceBasis === 'project' ? 'Quoted price' : 'Quoted range', display: range(q.result) }}
+        footer="The quote this customer saw on the price guide." />
     </div>
   );
 }

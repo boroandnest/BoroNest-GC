@@ -11,8 +11,15 @@ export const GET = route(async ({ user, url }) => {
   const filter = {};
   if (url.searchParams.get('rendering') === '1') filter['rendering.requested'] = true;
   if (url.searchParams.get('files') === '1') filter['attachments.0'] = { $exists: true };
+  // Follow-ups due: open requests whose follow-up date is today or earlier.
+  const due = url.searchParams.get('due') === '1';
+  if (due) {
+    const endOfDay = new Date(); endOfDay.setHours(23, 59, 59, 999);
+    filter.status = { $in: ['captured', 'contacted', 'walkthrough'] };
+    filter.followUpAt = { $lte: endOfDay };
+  }
   const quotes = await (await getCollection('rate_quotes'))
     .find(filter, { projection: { _id: 0 } })
-    .sort({ createdAt: -1 }).limit(150).toArray();
+    .sort(due ? { followUpAt: 1 } : { createdAt: -1 }).limit(150).toArray();
   return json({ quotes });
 });

@@ -10,6 +10,7 @@ import { readQuoteInput, InputError } from '@/lib/quote/input';
 import { routeCta } from '@/lib/quote/cta';
 import { generatePublicRef } from '@/lib/quote/ref';
 import { readQuoteExtras } from '@/lib/quote/layouts';
+import { sameCustomerFilter, customerAllowance, normEmail, normPhone, defaultFollowUp } from '@/lib/quote/customer';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,10 +50,24 @@ export const POST = route(async ({ request }) => {
   // another quote. Ids the prospect didn't upload just don't match.
   const files = await getCollection('files');
   const since = new Date(Date.now() - 24 * 3600000);
-  const attachments = extras.attachmentIds.length
+  const found = extras.attachmentIds.length
     ? await files.find({ id: { $in: extras.attachmentIds }, kind: 'quote_attachment', quoteId: null, uploadedAt: { $gte: since } })
         .project({ _id: 0, id: 1, purpose: 1, filename: 1, size: 1, type: 1 }).toArray()
     : [];
+
+  // Per customer (same email or phone, across every quote they've saved):
+  // at most 2 floorplans, and the first rendering request is free with a
+  // phone consultation. Floorplans past the limit are dropped, not stored.
+  const quotesCol = await getCollection('rate_quotes');
+  const sameCustomer = sameCustomerFilter({ email: contactEmail, phone: contactPhone });
+  const previous = sameCustomer
+    ? await quotesCol.find(sameCustomer, { projection: { _id: 0, attachments: 1, rendering: 1 } }).limit(50).toArray()
+    : [];
+  const allowance = customerAllowance(previous);
+  let seenPlans = 0;
+  const attachments = found.filter(a => a.purpose !== 'floorplan' || seenPlans++ < allowance.floorplansLeft);
+  const keptPlans = attachments.filter(a => a.purpose === 'floorplan').length;
+  const droppedPlans = found.filter(a => a.purpose === 'floorplan').length - keptPlans;
   const holdingCompetingBid = !!body.holdingCompetingBid || attachments.some(a => a.purpose === 'competing_quote');
 
   let result;
@@ -77,6 +92,7 @@ export const POST = route(async ({ request }) => {
     // review; the response below sends the prospect only the public cut.
     result: projectStaff(serializeQuote(result)),
     contactName, contactEmail: contactEmail || null, contactPhone: contactPhone || null,
+    customerEmail: normEmail(contactEmail), customerPhone: normPhone(contactPhone),
     company: str(body.company, 200) || null,
     leaseStatus, targetOpen: str(body.targetOpen, 20) || null,
     source: str(body.source, 60) || 'organic',
@@ -84,19 +100,28 @@ export const POST = route(async ({ request }) => {
     layoutKey: extras.layoutKey, buildingEra: extras.buildingEra,
     attachments: attachments.map(a => ({ id: a.id, purpose: a.purpose, filename: a.filename, size: a.size, type: a.type })),
     wantsComparison: extras.wantsComparison || attachments.some(a => a.purpose === 'competing_quote'),
-    rendering: extras.wantsRendering ? { requested: true, notes: extras.renderingNotes, status: 'requested' } : null,
+    rendering: extras.wantsRendering
+      ? { requested: true, notes: extras.renderingNotes, status: 'requested', free: allowance.freeRendering, consultation: allowance.freeRendering }
+      : null,
     status: 'captured',
+    // Staff follow up on every saved quote; the inbox sorts by this date.
+    followUpAt: defaultFollowUp(), followUps: [],
     projectId: null,
     createdAt: new Date(), updatedAt: null
   };
 
   try {
-    await (await getCollection('rate_quotes')).insertOne(doc);
+    await quotesCol.insertOne(doc);
   } catch (e) {
     if (e.code === 121) throw new HttpError(422, 'Could not save: missing required fields');
     throw e;
   }
 
+  if (droppedPlans > 0) {
+    // Unclaimed extras are never processed; mark them so they can be purged.
+    const kept = new Set(attachments.map(a => a.id));
+    await files.updateMany({ id: { $in: found.filter(a => !kept.has(a.id)).map(a => a.id) }, quoteId: null }, { $set: { overLimit: true } });
+  }
   if (attachments.length) {
     await files.updateMany({ id: { $in: attachments.map(a => a.id) }, quoteId: null }, { $set: { quoteId: doc.id } });
   }
@@ -104,6 +129,8 @@ export const POST = route(async ({ request }) => {
   return json({
     publicRef: doc.publicRef, cta, result: projectPublic(serializeQuote(result)),
     attachments: doc.attachments.map(a => ({ purpose: a.purpose, filename: a.filename })),
-    rendering: !!doc.rendering, layoutKey: doc.layoutKey, buildingEra: doc.buildingEra
+    rendering: doc.rendering ? { free: doc.rendering.free, consultation: doc.rendering.consultation } : null,
+    layoutKey: doc.layoutKey, buildingEra: doc.buildingEra,
+    floorplansDropped: droppedPlans, floorplansLeft: Math.max(0, allowance.floorplansLeft - keptPlans)
   }, 201);
 });

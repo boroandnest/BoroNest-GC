@@ -25,6 +25,12 @@ export const POST = route(async ({ request }) => {
   if (!file || typeof file === 'string') throw new HttpError(422, 'Choose a file to upload');
   if (file.size > MAX_BYTES) throw new HttpError(413, 'Files can be up to 25 MB');
   const purpose = Object.hasOwn(ATTACHMENT_PURPOSES, form.get('purpose')) ? form.get('purpose') : 'floorplan';
+  // Floorplans cost us to process, and each customer gets 2. The real limit
+  // is enforced per customer when the quote is saved; this per-connection
+  // cap just stops someone uploading dozens before they ever save.
+  if (purpose === 'floorplan' && !rateLimit(`quote-plan:${serverDerivedIp(request)}`, 4, 24 * 3600000)) {
+    throw new HttpError(429, 'Each customer can send up to 2 floorplans. Email admin@boroandnestnyc.com if you need us to see more.');
+  }
   const typeError = await checkUpload(file, { imagesOnly: purpose === 'room_photo' });
   if (typeError) throw new HttpError(422, typeError);
 

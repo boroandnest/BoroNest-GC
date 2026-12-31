@@ -216,7 +216,10 @@ function Quote() {
       ...(captured.buildingEra ? [{ id: 'era', name: `Building: ${BUILDING_ERAS[captured.buildingEra]}`, display: 'Noted' }] : []),
       ...sentPlans.map((a, i) => ({ id: `plan${i}`, name: 'Quote on your floorplan', description: a.filename, display: 'Received' })),
       ...sentQuotes.map((a, i) => ({ id: `cmp${i}`, name: 'Quote comparison', description: a.filename, display: 'Free' })),
-      ...(captured.rendering ? [{ id: 'render', name: 'Rendering of the finished space', description: 'Sent with your detailed quote', display: 'Requested' }] : [])
+      ...(captured.rendering ? [
+        { id: 'render', name: 'Rendering of the finished space', description: captured.rendering.free ? 'First request · our team designs it after review' : 'Additional rendering · priced before we start', display: captured.rendering.free ? 'Free' : 'Quoted separately' },
+        ...(captured.rendering.consultation ? [{ id: 'call', name: 'Phone consultation', description: 'We walk you through the rendering and quote', display: 'Free' }] : [])
+      ] : [])
     ];
     return (
       <>
@@ -231,7 +234,14 @@ function Quote() {
                 {(sentPlans.length > 0 || captured.rendering) && (
                   <p className="mt-3 text-sm text-[var(--d-mist)]">
                     {sentPlans.length > 0 && 'We have your floorplan and will price against it. '}
-                    {captured.rendering && 'Your rendering request is in; it comes with the detailed quote.'}
+                    {captured.rendering && (captured.rendering.free
+                      ? 'Your free rendering request is in. Our team designs it and calls you to walk through it with your quote.'
+                      : 'Your rendering request is in. Additional renderings are priced separately; we will confirm the price before starting.')}
+                  </p>
+                )}
+                {captured.floorplansDropped > 0 && (
+                  <p className="mt-3 rounded-lg border border-[#F08A62]/50 bg-[var(--d-brick)]/10 p-3 text-sm text-[var(--d-mist)]">
+                    Each customer can send up to 2 floorplans before signing, so {captured.floorplansDropped} extra {captured.floorplansDropped > 1 ? 'files were' : 'file was'} not saved. Email admin@boroandnestnyc.com if we need to see more.
                   </p>
                 )}
                 {cta === 'model_a_review' && <a href="/book-call" className="mt-6 block w-full rounded-full bg-[var(--d-brick)] py-3 text-center text-sm font-semibold">Book a Buildability Review — {concept?.isFnb ? '$2,250' : '$1,250'}</a>}
@@ -244,13 +254,14 @@ function Quote() {
               </div>
               <Receipt
                 reference={captured.publicRef}
-                kicker="your estimate"
+                refLabel="QUOTE"
+                kicker="your quote"
                 metaRight={new Date().toLocaleDateString('en-US')}
                 items={items}
-                total={{ label: r?.priceBasis === 'project' ? 'Package price' : 'Estimated range', display: r?.noPublishedBand ? 'After walk-through' : range(r) }}
+                total={{ label: r?.priceBasis === 'project' ? 'Quoted price' : 'Quoted range', display: r?.noPublishedBand ? 'After walk-through' : range(r) }}
                 actionLabel="Book a walkthrough"
                 actionHref="/book-call"
-                footer="Order-of-magnitude estimate. Final price confirmed after a look at the space, with every allowance named."
+                footer="Quote based on what you sent. We confirm the final price after a walkthrough, with every allowance named."
               />
             </div>
           </div>
@@ -380,8 +391,8 @@ function Quote() {
                   <div>
                     <FieldLabel>Quote on your current floorplan</FieldLabel>
                     <FileDrop
-                      id="floorplan-drop" multiple maxFiles={4} accept={PLAN_ACCEPT} maxSize={MAX_FILE} compact
-                      title="Drop your floorplan or browse" hint="PDF, photo, or DWG · up to 25 MB"
+                      id="floorplan-drop" multiple maxFiles={2} accept={PLAN_ACCEPT} maxSize={MAX_FILE} compact
+                      title="Drop your floorplan or browse" hint="Up to 2 floorplans per customer · PDF, photo, or DWG"
                       files={plans} onFiles={f => addFiles(f, 'floorplan')} onFileRemove={removeUpload} onRetry={startUpload}
                     />
                   </div>
@@ -397,7 +408,7 @@ function Quote() {
 
                 <div className="mt-6 rounded-xl border-2 border-[var(--d-ivory)]/35 bg-[var(--d-forest-2)] p-4">
                   <Toggle checked={wantsRendering} onChange={setWantsRendering}>
-                    <span><span className="font-semibold text-[var(--d-ivory)]">Add a rendering to my quote</span><span className="block text-xs text-[var(--d-sage)]">See the finished space before you commit. Sent with your detailed quote.</span></span>
+                    <span><span className="font-semibold text-[var(--d-ivory)]">Add a rendering to my quote</span><span className="block text-xs text-[var(--d-sage)]">Free on your first request, with a phone consultation. Our team designs it after you send this and walks you through it.</span></span>
                   </Toggle>
                   {wantsRendering && (
                     <div className="mt-4 grid gap-4 sm:grid-cols-[180px,1fr]">
