@@ -76,7 +76,7 @@ function LoginForm() {
   }
 
   async function emailMeALink() {
-    if (!email) { toast.error('Enter your email first'); return; }
+    if (!email || !email.includes('@')) { toast.error('Enter your email address to get a sign-in link. Team usernames sign in with a password.'); return; }
     setLoading(true);
     try {
       await fetch('/api/auth/login', {
@@ -138,8 +138,8 @@ function LoginForm() {
               </div>
               <form onSubmit={signInWithPassword} className="space-y-4">
                 <div>
-                  <Label htmlFor="email">Email</Label>
-                  <Input id="email" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com" className="mt-1.5" />
+                  <Label htmlFor="email">Email or team username</Label>
+                  <Input id="email" type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com or BNLead1" className="mt-1.5" />
                 </div>
                 <div>
                   <Label htmlFor="password">Password</Label>

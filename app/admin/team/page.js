@@ -18,13 +18,14 @@ import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { Loader2, UserPlus, ShieldCheck, ShieldOff } from 'lucide-react';
 
-const FALLBACK_TITLES = { pm: 'Project Manager', foreman: 'Site Foreman', architect: 'In-house Architect', field: 'Field Team' };
+const FALLBACK_TITLES = { lead: 'Team Lead', pm: 'Project Manager', foreman: 'Site Foreman', architect: 'In-house Architect', field: 'Field Team' };
 
 export default function TeamAccessPage() {
   const router = useRouter();
   const [team, setTeam] = useState(null);
   const [titles, setTitles] = useState(FALLBACK_TITLES);
-  const [form, setForm] = useState({ name: '', email: '', teamTitle: 'pm' });
+  const [form, setForm] = useState({ name: '', email: '', username: '', teamTitle: 'lead' });
+  const [issued, setIssued] = useState(null); // { username, tempPassword, name } — shown once
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState(null);
 
@@ -49,10 +50,9 @@ export default function TeamAccessPage() {
     const d = await r.json().catch(() => ({}));
     setSaving(false);
     if (!r.ok) { toast.error(d.error || 'Could not grant access'); return; }
-    toast.success(d.emailed
-      ? `Access granted. ${d.member.email} has an email to set their password.`
-      : `Access granted. Ask ${d.member.email} to use “Forgot password” on the sign-in page to set a password.`);
-    setForm({ name: '', email: '', teamTitle: form.teamTitle });
+    if (d.tempPassword) setIssued({ username: d.username, tempPassword: d.tempPassword, name: d.member.name });
+    else toast.success('Access restored.');
+    setForm({ name: '', email: '', username: '', teamTitle: form.teamTitle });
     load();
   }
 
@@ -66,7 +66,8 @@ export default function TeamAccessPage() {
     const d = await r.json().catch(() => ({}));
     setBusyId(null);
     if (!r.ok) { toast.error(d.error || 'Could not update'); return; }
-    toast.success(okMsg);
+    if (d.tempPassword) setIssued({ username: d.member.username, tempPassword: d.tempPassword, name: d.member.name });
+    else toast.success(okMsg);
     load();
   }
 
@@ -88,17 +89,21 @@ export default function TeamAccessPage() {
         <Card className="mt-6">
           <CardHeader>
             <CardTitle className="text-base">Add a team member</CardTitle>
-            <CardDescription>They get an email to set a password, then add a sign-in code from an authenticator app.</CardDescription>
+            <CardDescription>They get an easy username (BNLead1, BNLead2 …) and a starter password to hand over in person. At first sign-in they choose their own password and add a sign-in code from an authenticator app. Only admins and Team Leads can pull live material prices.</CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={grant} className="grid gap-4 md:grid-cols-[1fr_1fr_200px_auto] md:items-end">
+            <form onSubmit={grant} className="grid gap-4 md:grid-cols-[1fr_1fr_1fr_180px_auto] md:items-end">
               <div>
                 <Label htmlFor="tm-name">Name</Label>
                 <Input id="tm-name" className="mt-1.5" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Marco Reyes" maxLength={120} />
               </div>
               <div>
-                <Label htmlFor="tm-email">Work email</Label>
-                <Input id="tm-email" className="mt-1.5" type="email" required value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="marco@boroandnestnyc.com" />
+                <Label htmlFor="tm-email">Work email (optional)</Label>
+                <Input id="tm-email" className="mt-1.5" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="marco@boroandnestnyc.com" />
+              </div>
+              <div>
+                <Label htmlFor="tm-user">Username (optional)</Label>
+                <Input id="tm-user" className="mt-1.5" value={form.username} onChange={e => setForm({ ...form, username: e.target.value.replace(/[^A-Za-z0-9_.-]/g, '') })} placeholder="Auto: BNLead1, BNPM1 …" maxLength={40} />
               </div>
               <div>
                 <Label htmlFor="tm-title">Role</Label>
@@ -112,6 +117,21 @@ export default function TeamAccessPage() {
             </form>
           </CardContent>
         </Card>
+
+        {issued && (
+          <div role="alert" className="mt-6 rounded-xl border-2 border-[var(--d-brick)] bg-[var(--d-forest-2)] p-5">
+            <div className="text-sm font-semibold">Sign-in details for {issued.name || issued.username}. Copy them now, they won't be shown again.</div>
+            <div className="mt-3 grid gap-2 font-mono text-lg sm:grid-cols-2">
+              <div>Username: <span className="select-all">{issued.username}</span></div>
+              <div>Starter password: <span className="select-all">{issued.tempPassword}</span></div>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">They sign in at boroandnestnyc.com/login, then choose their own password and set up a sign-in code.</p>
+            <div className="mt-3 flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => { navigator.clipboard?.writeText(`Username: ${issued.username}\nPassword: ${issued.tempPassword}`); toast.success('Copied'); }}>Copy</Button>
+              <Button size="sm" variant="ghost" onClick={() => setIssued(null)}>Done</Button>
+            </div>
+          </div>
+        )}
 
         <Card className="mt-6">
           <CardHeader>
@@ -130,10 +150,10 @@ export default function TeamAccessPage() {
                   return (
                     <div key={m.id} className="flex flex-wrap items-center gap-3 py-3">
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium">{m.name || m.email}</div>
+                        <div className="text-sm font-medium">{m.name || m.username || m.email}{m.username && <span className="ml-2 font-mono text-xs text-muted-foreground">{m.username}</span>}</div>
                         <div className="break-words text-xs text-muted-foreground">
-                          {m.email}
-                          {' · '}{revoked ? 'Access revoked' : !m.hasPassword ? 'Invite sent, no password yet' : !m.totpEnabled ? 'Needs to finish sign-in code setup' : 'Active'}
+                          {m.email && !m.email.endsWith('.invalid') ? `${m.email} · ` : ''}
+                          {m.mustChangePassword && !revoked ? 'Starter password not changed yet' : revoked ? 'Access revoked' : !m.hasPassword ? 'Invite sent, no password yet' : !m.totpEnabled ? 'Needs to finish sign-in code setup' : 'Active'}
                         </div>
                       </div>
                       <select
@@ -145,6 +165,9 @@ export default function TeamAccessPage() {
                       >
                         {Object.entries(titles).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                       </select>
+                      {!revoked && m.username && (
+                        <Button size="sm" variant="ghost" disabled={busyId === m.id} onClick={() => update(m.id, { resetPassword: true }, 'Password reset')}>Reset password</Button>
+                      )}
                       {revoked ? (
                         <Button size="sm" variant="outline" disabled={busyId === m.id} onClick={() => update(m.id, { status: 'verified' }, 'Access restored')}>
                           <ShieldCheck className="mr-1.5 h-4 w-4" /> Restore

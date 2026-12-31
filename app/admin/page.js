@@ -29,13 +29,14 @@ const AREAS = [
   { href: '/admin/buildings', label: 'Buildings', countKey: 'buildings' },
   { href: '/admin/quote', label: 'Rate card' },
   { href: '/admin/settings', label: 'Site settings' },
-  { href: '/admin/team', label: 'Team access' }
+  { href: '/admin/team', label: 'Team access' },
+  { href: '/admin/materials', label: 'Materials & pricing' }
 ];
 
 // The console renders figures; it never computes them. Every number below
 // arrives from /api/admin/console as a string the server already rounded.
 // Console areas a team member may open (mirrors app/admin/layout.js TEAM_PATHS).
-const TEAM_AREAS = ['/admin/insurance', '/admin/buildings'];
+const TEAM_AREAS = ['/admin/insurance', '/admin/buildings', '/admin/materials'];
 
 export default function AdminPage() {
   const router = useRouter();

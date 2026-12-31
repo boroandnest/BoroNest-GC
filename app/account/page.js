@@ -22,6 +22,7 @@ function Account() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const wantsTotpSetup = searchParams.get('setup') === 'totp';
+  const wantsPasswordSetup = searchParams.get('setup') === 'password';
   const [user, setUser] = useState(null);
 
   useEffect(() => {
@@ -40,9 +41,14 @@ function Account() {
         <h1 className="text-2xl font-bold">Account &amp; security</h1>
         <p className="mt-1 text-sm text-muted-foreground">{user.name || user.email}</p>
 
-        {wantsTotpSetup && user.isStaff && !user.totpEnabled && (
+        {(user.mustChangePassword || wantsPasswordSetup) && user.mustChangePassword && (
           <div className="mt-6 rounded-lg border border-primary/30 bg-primary/5 p-4 text-sm">
-            Set up two-factor authentication below to continue to the PM Console — staff accounts require it.
+            Welcome{user.username ? `, ${user.username}` : ''}. Replace your starter password with one only you know (12+ characters). Then you'll set up a sign-in code.
+          </div>
+        )}
+        {wantsTotpSetup && (user.isStaff || user.isTeam) && !user.totpEnabled && !user.mustChangePassword && (
+          <div className="mt-6 rounded-lg border border-primary/30 bg-primary/5 p-4 text-sm">
+            Set up two-factor authentication below to continue to the PM Console. B&amp;N accounts require it.
           </div>
         )}
 
@@ -52,11 +58,16 @@ function Account() {
             <CardDescription>{user.hasPassword ? 'Change your password.' : "You've only ever signed in with an emailed link. Set a password to sign in faster next time."}</CardDescription>
           </CardHeader>
           <CardContent>
-            <PasswordForm hasPassword={user.hasPassword} onChanged={() => setUser(u => ({ ...u, hasPassword: true }))} />
+            <PasswordForm hasPassword={user.hasPassword} onChanged={() => {
+              const wasStarter = user.mustChangePassword;
+              setUser(u => ({ ...u, hasPassword: true, mustChangePassword: false }));
+              // Starter password replaced: next stop is the sign-in code, then the console.
+              if (wasStarter && (user.isStaff || user.isTeam)) router.replace(user.totpEnabled ? '/admin' : '/account?setup=totp');
+            }} />
           </CardContent>
         </Card>
 
-        {user.isStaff && (
+        {(user.isStaff || user.isTeam) && !user.mustChangePassword && (
           <Card className="mt-6">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base"><ShieldCheck className="h-4 w-4" /> Two-factor authentication</CardTitle>

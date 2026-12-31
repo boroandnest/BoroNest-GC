@@ -9,7 +9,7 @@ import {
   createPasswordResetToken, consumePasswordResetToken, invalidatePasswordResetTokens,
   createPendingTotpToken, peekPendingTotpToken, consumePendingTotpToken,
   isStaff, isStaffVerified, isTeam, isInternal, isVerified, rateLimit, clientIp, loginRateLimited, totpRateLimited,
-  STAFF_ROLE, REVIEWED_ROLES, TEAM_ROLE, TEAM_TITLES
+  STAFF_ROLE, REVIEWED_ROLES, TEAM_ROLE, TEAM_TITLES, USERNAME_PREFIX, starterPassword, canPullMaterials
 } from '@/lib/auth';
 import { generateTotpSecret, totpUri, verifyTotpCode } from '@/lib/totp';
 import { bootstrap } from '@/lib/server/bootstrap';
@@ -132,6 +132,9 @@ function sanitize(user) {
     ...rest,
     isStaff: isStaff(user),
     isTeam: isTeam(user),
+    username: user.username || undefined,
+    mustChangePassword: !!user.mustChangePassword,
+    canPullMaterials: canPullMaterials(user),
     teamTitle: isTeam(user) ? (user.teamTitle || null) : undefined,
     teamTitleLabel: isTeam(user) ? (TEAM_TITLES[user.teamTitle] || 'Team') : undefined,
     status: isStaff(user) ? 'verified' : (user.status || 'verified'),
@@ -151,6 +154,7 @@ function withCookies(res, cookies) {
 }
 
 function postLoginPath(user, next) {
+  if (user.mustChangePassword) return '/account?setup=password';
   if (isInternal(user)) return next && next !== '/dashboard' ? next : '/admin';
   if (!isVerified(user)) return '/pending';
   return next || '/dashboard';
@@ -227,13 +231,14 @@ async function handle(request, method) {
       // handled by returning totpRequired instead of a session.
       if (sub === 'login' && method === 'POST') {
         const body = await readJson(request);
+        // "email" may also be a team username (BNLead1) — no @ means username.
         const email = str(body.email, 200).toLowerCase();
         if (!email) return err('email required');
         const ip = clientIp(request);
         if (loginRateLimited(ip, email)) {
           return err('Too many sign-in attempts. Wait a few minutes and try again.', 429);
         }
-        const user = await users.findOne({ email });
+        const user = email.includes('@') ? await users.findOne({ email }) : await users.findOne({ usernameLower: email });
 
         if (body.password) {
           // One response body/shape for every failure reason (unknown email,
@@ -245,7 +250,7 @@ async function handle(request, method) {
           const blocked = !user || user.status === 'suspended' || isLockedOut(user);
           if (!passwordOk || blocked) {
             if (user && !blocked) await recordPasswordFailure(user);
-            return err('Email or password is incorrect', 401);
+            return err('Email/username or password is incorrect', 401);
           }
           await recordPasswordSuccess(user);
 
@@ -332,10 +337,10 @@ async function handle(request, method) {
         if (await isPasswordBreached(newPassword)) {
           return err('This password has appeared in a public data breach. Please choose a different one.');
         }
-        await users.updateOne({ id: user.id }, { $set: { passwordHash: hashPassword(newPassword), pwFailCount: 0, pwLockedUntil: null } });
+        await users.updateOne({ id: user.id }, { $set: { passwordHash: hashPassword(newPassword), pwFailCount: 0, pwLockedUntil: null, mustChangePassword: false } });
         const sessions = await getCollection('sessions');
         await sessions.deleteMany({ userId: user.id }); // every other session for this account is dead
-        await sendPasswordChangedNotice({ toEmail: user.email, name: user.name });
+        if (!String(user.email || '').endsWith('.invalid')) await sendPasswordChangedNotice({ toEmail: user.email, name: user.name });
         const cookie = await createSession(user, request);
         return withCookies(j({ ok: true }), cookie);
       }
@@ -800,37 +805,58 @@ async function handle(request, method) {
         const list = await users.find({ role: TEAM_ROLE }).sort({ createdAt: -1 }).limit(500).toArray();
         return j({ team: list.map(sanitize), titles: TEAM_TITLES });
       }
-      // POST /api/admin/team — { email, name, teamTitle } grants PM-dashboard access
-      // (no revenue) and emails a set-password link. Re-granting a revoked member restores them.
+      // POST /api/admin/team — { name, teamTitle, email?, username? } gives a team
+      // member a login to the PM dashboard (no revenue). They get an easy
+      // username (BNLead1, BNPM2 ...) and a starter password shown ONCE here for
+      // the admin to hand over; they must change it at first sign-in, then set
+      // up a sign-in code. Email is optional. Re-granting a revoked member restores them.
       if (rest[0] === 'team' && !rest[1] && method === 'POST') {
         const body = await readJson(request);
-        const email = str(body.email, 200).toLowerCase();
         const name = str(body.name, 120);
         const teamTitle = str(body.teamTitle, 20);
-        if (!validEmail(email)) return err('A valid email is required');
+        let email = str(body.email, 200).toLowerCase();
+        if (email && !validEmail(email)) return err('That email address is not valid');
         if (!TEAM_TITLES[teamTitle]) return err('Choose a role: ' + Object.values(TEAM_TITLES).join(', '));
-        const existing = await users.findOne({ email });
-        if (existing && isStaff(existing)) return err('That person is already an admin.', 400);
-        if (existing && existing.role !== TEAM_ROLE) {
-          return err(`${email} already has a ${ROLE_LABELS[existing.role] || existing.role} account. Use their company email instead.`, 409);
+
+        if (email) {
+          const existing = await users.findOne({ email });
+          if (existing && isStaff(existing)) return err('That person is already an admin.', 400);
+          if (existing && existing.role !== TEAM_ROLE) {
+            return err(`${email} already has a ${ROLE_LABELS[existing.role] || existing.role} account. Use a different email, or leave email blank.`, 409);
+          }
+          if (existing) {
+            await users.updateOne({ id: existing.id }, { $set: { teamTitle, name: name || existing.name, status: 'verified', updatedAt: new Date(), grantedBy: user.id } });
+            await logEvent(null, user, STAFF_ROLE, 'team_access_granted', { memberId: existing.id, teamTitle });
+            return j({ member: sanitize(await users.findOne({ id: existing.id })), restored: true });
+          }
         }
-        let member;
-        if (existing) {
-          await users.updateOne({ id: existing.id }, { $set: { teamTitle, name: name || existing.name, status: 'verified', updatedAt: new Date(), grantedBy: user.id } });
-          member = await users.findOne({ id: existing.id });
+
+        // Username: the admin's choice, or the next free number for the role.
+        let username = str(body.username, 40).replace(/[^A-Za-z0-9_.-]/g, '');
+        let n;
+        if (username) {
+          if (await users.findOne({ usernameLower: username.toLowerCase() })) return err(`The username ${username} is taken.`, 409);
+          n = Number((username.match(/(\d+)$/) || [])[1]) || 1;
         } else {
-          member = { id: uuid(), email, name, role: TEAM_ROLE, teamTitle, status: 'verified', onboardingComplete: true, createdAt: new Date(), grantedBy: user.id };
-          await users.insertOne(member);
+          const prefix = USERNAME_PREFIX[teamTitle];
+          const taken = await users.find({ usernameLower: { $regex: `^${prefix.toLowerCase()}\\d+$` } }, { projection: { usernameLower: 1 } }).toArray();
+          const nums = new Set(taken.map(u => Number(u.usernameLower.slice(prefix.length))));
+          n = 1; while (nums.has(n)) n++;
+          username = `${prefix}${n}`;
         }
-        await logEvent(null, user, STAFF_ROLE, 'team_access_granted', { memberId: member.id, teamTitle });
-        let emailed = false;
-        if (!member.passwordHash) {
-          const token = await createPasswordResetToken(member);
-          const r = await sendTeamInviteEmail({ toEmail: member.email, name: member.name, titleLabel: TEAM_TITLES[teamTitle], invitedByName: user.name, token });
-          emailed = !r?.skipped && !r?.error;
-        }
-        return j({ member: sanitize(member), emailed });
+        const tempPassword = starterPassword(n);
+        if (!email) email = `${username.toLowerCase()}@team.invalid`; // placeholder; .invalid never receives mail
+        const member = {
+          id: uuid(), email, name, role: TEAM_ROLE, teamTitle, status: 'verified', onboardingComplete: true,
+          username, usernameLower: username.toLowerCase(),
+          passwordHash: hashPassword(tempPassword), mustChangePassword: true,
+          createdAt: new Date(), grantedBy: user.id
+        };
+        await users.insertOne(member);
+        await logEvent(null, user, STAFF_ROLE, 'team_access_granted', { memberId: member.id, teamTitle, username });
+        return j({ member: sanitize(member), username, tempPassword });
       }
+
       // POST /api/admin/team/:id — { teamTitle?, status?: 'verified' | 'suspended' }
       if (rest[0] === 'team' && rest[1] && method === 'POST') {
         const body = await readJson(request);
@@ -845,10 +871,19 @@ async function handle(request, method) {
           if (!['verified', 'suspended'].includes(body.status)) return err('invalid status');
           set.status = body.status;
         }
+        // Forgotten password: issue a new starter password (shown once) and
+        // sign them out everywhere; they choose a new one at next sign-in.
+        let tempPassword;
+        if (body.resetPassword === true) {
+          const n = Number(((target.username || '').match(/(\d+)$/) || [])[1]) || 1;
+          tempPassword = starterPassword(n);
+          Object.assign(set, { passwordHash: hashPassword(tempPassword), mustChangePassword: true, pwFailCount: 0, pwLockedUntil: null });
+        }
         await users.updateOne({ id: target.id }, { $set: set });
+        if (tempPassword) await (await getCollection('sessions')).deleteMany({ userId: target.id });
         if (set.status === 'suspended') await (await getCollection('sessions')).deleteMany({ userId: target.id });
         await logEvent(null, user, STAFF_ROLE, set.status === 'suspended' ? 'team_access_revoked' : 'team_access_updated', { memberId: target.id, ...set });
-        return j({ member: sanitize(await users.findOne({ id: target.id })) });
+        return j({ member: sanitize(await users.findOne({ id: target.id })), tempPassword });
       }
 
       // GET /api/admin/scoping-calls
