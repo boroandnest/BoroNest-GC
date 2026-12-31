@@ -25,6 +25,11 @@ const CONDITIONS = [
   { value: 'unknown', label: "Haven't been inside yet" }
 ];
 
+// Residential packages: what the all-in price doesn't cover.
+const RESIDENTIAL_EXCLUSIONS = [
+  'Fixtures, tile and finishes above the named allowances', 'Hidden conditions behind walls (priced before any extra work starts)',
+  'Building or board fees', 'Architect/engineer fees, if your building requires drawings'
+];
 const EXCLUSIONS = [
   'Kitchen equipment', 'FF&E (furniture, fixtures, equipment)', 'Architect/engineer fees',
   'Permit fees', 'Landlord charges', 'After-hours premiums (shown separately, below, when selected)'
@@ -52,6 +57,7 @@ function Quote() {
 
   const [meta, setMeta] = useState(null);
   const [done, setDone] = useState(false); // true once captured -> show the CTA screen
+  const [segment, setSegment] = useState('commercial');
   const [form, setForm] = useState({ conceptKey: '', sqft: 1200, borough: 'manhattan', condition: 'second_same', cooking: false, afterHours: false, existingHood: false, existingGrease: false, existingExhaust: false, floors: '', holdingCompetingBid: false, multiUnit: false, serviceTierKey: presetTier });
   const [quote, setQuote] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -61,18 +67,29 @@ function Quote() {
   useEffect(() => {
     fetch('/api/quote/meta').then(r => r.json()).then(d => {
       setMeta(d);
-      if (d.available && d.concepts[0]) setForm(f => ({ ...f, conceptKey: d.concepts[0].conceptKey }));
+      // Residential first when the card has any residential packages.
+      const first = d.concepts?.find(c => c.segment === 'residential') || d.concepts?.[0];
+      if (d.available && first) { setSegment(first.segment || 'commercial'); setForm(f => ({ ...f, conceptKey: first.conceptKey })); }
     });
   }, []);
 
   const concept = meta?.concepts?.find(c => c.conceptKey === form.conceptKey);
+  const perProject = concept?.priceBasis === 'project';
+  const hasResidential = !!meta?.concepts?.some(c => c.segment === 'residential');
+  const shownConcepts = (meta?.concepts || []).filter(c => !hasResidential || (c.segment || 'commercial') === segment);
+  function pickSegment(seg) {
+    setSegment(seg);
+    const first = (meta?.concepts || []).find(c => (c.segment || 'commercial') === seg);
+    if (first) setForm(f => ({ ...f, conceptKey: first.conceptKey }));
+    setQuote(null);
+  }
 
   async function getRange(e) {
     e.preventDefault();
     setBusy(true);
     const r = await fetch('/api/quote/calculate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...form, sqft: Number(form.sqft), floors: form.floors || undefined })
+      body: JSON.stringify({ ...form, sqft: perProject ? undefined : Number(form.sqft), floors: form.floors || undefined })
     });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
@@ -86,7 +103,7 @@ function Quote() {
     setBusy(true);
     const r = await fetch('/api/quote/capture', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...form, sqft: Number(form.sqft), floors: form.floors || undefined, rateCardVersion: quote.rateCardVersion, ...contact })
+      body: JSON.stringify({ ...form, sqft: perProject ? undefined : Number(form.sqft), floors: form.floors || undefined, rateCardVersion: quote.rateCardVersion, ...contact })
     });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
@@ -142,16 +159,25 @@ function Quote() {
       <div className="bg-[var(--d-forest)] pb-28 text-[var(--d-ivory)]">
         <div className="container max-w-6xl py-8 sm:py-12">
           <div className="text-xs uppercase tracking-[0.2em] text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>Published price guide</div>
-          <h1 className="mt-1 font-[900] tracking-tight" style={{ fontFamily: 'var(--font-archivo)', fontSize: 'clamp(28px, 4vw, 44px)' }}>What will your build-out cost?</h1>
+          <h1 className="mt-1 font-[900] tracking-tight" style={{ fontFamily: 'var(--font-archivo)', fontSize: 'clamp(28px, 4vw, 44px)' }}>What will your project cost?</h1>
           <p className="mt-2 text-sm text-[var(--d-mist)]">An order-of-magnitude range, free, before you give us anything. See it first — decide if it's worth a call after.</p>
 
           <div className="mt-10 grid gap-8 lg:grid-cols-[1fr,380px]">
             {/* Inputs — four labeled sections, one continuous scroll. */}
             <form onSubmit={getRange} className="space-y-10">
               <FormSection n="1" label="Space">
-                <FieldLabel>Concept</FieldLabel>
+                {hasResidential && (
+                  <>
+                    <FieldLabel>Project type</FieldLabel>
+                    <ChipGroup>
+                      <Chip name="segment" value="residential" checked={segment === 'residential'} onChange={() => pickSegment('residential')}>Residential</Chip>
+                      <Chip name="segment" value="commercial" checked={segment === 'commercial'} onChange={() => pickSegment('commercial')}>Commercial</Chip>
+                    </ChipGroup>
+                  </>
+                )}
+                <FieldLabel className={hasResidential ? 'mt-6' : ''}>{segment === 'residential' ? 'Project' : 'Concept'}</FieldLabel>
                 <ChipGroup>
-                  {meta.concepts.map(c => (
+                  {shownConcepts.map(c => (
                     <Chip key={c.conceptKey} name="conceptKey" value={c.conceptKey} checked={form.conceptKey === c.conceptKey} onChange={() => setForm(f => ({ ...f, conceptKey: c.conceptKey }))}>{c.label}</Chip>
                   ))}
                 </ChipGroup>
@@ -162,12 +188,14 @@ function Quote() {
                   <Chip name="borough" value="outer" checked={form.borough === 'outer'} onChange={() => setForm(f => ({ ...f, borough: 'outer' }))}>Outer borough</Chip>
                 </ChipGroup>
 
+                {!perProject && <>
                 <FieldLabel className="mt-6">Current condition</FieldLabel>
                 <ChipGroup>
                   {CONDITIONS.map(c => (
                     <Chip key={c.value} name="condition" value={c.value} checked={form.condition === c.value} onChange={() => setForm(f => ({ ...f, condition: c.value }))}>{c.label}</Chip>
                   ))}
                 </ChipGroup>
+                </>}
 
                 {meta.serviceTiers?.length > 0 && (
                   <>
@@ -185,6 +213,9 @@ function Quote() {
               </FormSection>
 
               <FormSection n="2" label="Size + scope">
+                {perProject ? (
+                  <p className="text-sm text-[var(--d-mist)]">{concept?.label} is a fixed-price package, so there's no square footage to enter. We confirm the final price after a quick look at the space.</p>
+                ) : (<>
                 <FieldLabel>Square footage — {Number(form.sqft).toLocaleString()} sf</FieldLabel>
                 <input
                   type="range" min="200" max="15000" step="100" value={form.sqft}
@@ -192,6 +223,7 @@ function Quote() {
                   className="mt-2 w-full accent-[var(--d-brick)]"
                   aria-valuetext={`${Number(form.sqft).toLocaleString()} square feet`}
                 />
+                </>)}
 
                 {concept?.isFnb && (
                   <div className="mt-6 space-y-3 rounded-md border border-[var(--d-hair)] p-4">
@@ -213,7 +245,7 @@ function Quote() {
                 )}
 
                 <div className="mt-4 space-y-3">
-                  <Toggle checked={form.afterHours} onChange={v => setForm(f => ({ ...f, afterHours: v }))}>Work must happen after hours</Toggle>
+                  {!perProject && <Toggle checked={form.afterHours} onChange={v => setForm(f => ({ ...f, afterHours: v }))}>Work must happen after hours</Toggle>}
                   <Toggle checked={form.holdingCompetingBid} onChange={v => setForm(f => ({ ...f, holdingCompetingBid: v }))}>I'm already holding a quote from another GC</Toggle>
                   <Toggle checked={form.multiUnit} onChange={v => setForm(f => ({ ...f, multiUnit: v }))}>This is one of several sites / units</Toggle>
                 </div>
@@ -253,9 +285,11 @@ function Quote() {
                   <div>
                     <div className="text-xs uppercase tracking-widest text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>{concept?.label} — order of magnitude</div>
                     <div className="mt-1 text-3xl font-[900]" style={{ fontFamily: 'var(--font-archivo)' }}>
-                      {formatMoney(result.totalLo, { cents: false })}–{formatMoney(result.totalHi, { cents: false })}
+                      {result.openEnded ? `From ${formatMoney(result.totalLo, { cents: false })}` : `${formatMoney(result.totalLo, { cents: false })}–${formatMoney(result.totalHi, { cents: false })}`}
                     </div>
-                    <p className="mt-1 text-xs text-[var(--d-ivory)]/70">${result.psfLo}–${result.psfHi}/sf, plus a separate contingency line — never folded into the per-sf number.</p>
+                    {result.priceBasis === 'project'
+                      ? <p className="mt-1 text-xs text-[var(--d-ivory)]/70">All-in package price. Final number confirmed after a quick look at the space, with every allowance named.</p>
+                      : <p className="mt-1 text-xs text-[var(--d-ivory)]/70">${result.psfLo}–${result.psfHi}/sf, plus a separate contingency line — never folded into the per-sf number.</p>}
 
                     <div className="mt-3 inline-flex items-center rounded-full border border-[var(--d-ivory)]/30 px-2 py-0.5 text-[10px] uppercase tracking-widest">
                       Model {result.model}
@@ -282,7 +316,7 @@ function Quote() {
                     <div className="mt-3 border-t border-[var(--d-ivory)]/20 pt-3 text-xs text-[var(--d-ivory)]/70">
                       <div className="mb-1 font-semibold text-[var(--d-ivory)]">Not included</div>
                       <ul className="list-disc space-y-0.5 pl-4">
-                        {EXCLUSIONS.map(x => <li key={x}>{x}</li>)}
+                        {(result.segment === 'residential' ? RESIDENTIAL_EXCLUSIONS : EXCLUSIONS).map(x => <li key={x}>{x}</li>)}
                       </ul>
                     </div>
                   </div>

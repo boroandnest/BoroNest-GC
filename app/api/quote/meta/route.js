@@ -16,7 +16,7 @@ export const GET = route(async () => {
     available: true,
     version: card.version,
     effectiveFrom: card.effectiveFrom,
-    concepts: card.concepts.map(c => ({ conceptKey: c.conceptKey, label: c.label, isFnb: c.isFnb, defaultModel: c.defaultModel })),
+    concepts: card.concepts.map(c => ({ conceptKey: c.conceptKey, label: c.label, isFnb: c.isFnb, defaultModel: c.defaultModel, segment: c.segment === 'residential' ? 'residential' : 'commercial', priceBasis: c.priceBasis === 'project' ? 'project' : 'psf' })),
     // Public tier info for the pricing page and the /quote tier selector —
     // fee basis and inclusions only, nothing staff-only.
     // Descriptive copy comes from lib/quote/tier-copy.js; pricing from the card.

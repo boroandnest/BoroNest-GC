@@ -22,7 +22,7 @@ export default function ServicesPage() {
           </div>
 
           <div className="mt-16 grid gap-6 md:grid-cols-3">
-            <ServiceCard icon={Home} title="Residential Renovations" price="From $25K" items={['Kitchen & bath remodels', 'Full apartment + brownstone gut renovations', 'Co-op & condo board approvals', 'Design + finish selections', 'Move-in ready delivery']} cta="Get a free quote" ctaHref="/quote" featured />
+            <ServiceCard icon={Home} title="Residential Renovations" price="From $20K" items={['Bathroom remodels from $20K, kitchens', 'Full apartment + brownstone gut renovations', 'Co-op & condo board approvals', 'Design + finish selections', 'Move-in ready delivery']} cta="Get a free quote" ctaHref="/quote" featured />
             <ServiceCard icon={Building2} title="Commercial Build-Outs" price="$150K – $500K" items={['Cafés, med-spas, clinics', 'Boutique fitness, retail', 'Restaurants & F&B', 'ADA compliance, DOB filings', 'Turnkey PM under one contract']} cta="Book Scoping Call" ctaHref="/book-call" />
             <ServiceCard icon={ShieldCheck} title="LL11 / LL97 Compliance" price="$150 – $280/sqft" items={['QEWI inspection partner', 'Repair GC under one contract', 'PACE financing referral', 'DOB closeout tracking', 'Board-facing portal']} cta="Talk to Nest" ctaHref="#ask-nest" />
           </div>

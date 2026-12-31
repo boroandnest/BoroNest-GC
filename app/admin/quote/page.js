@@ -78,6 +78,16 @@ export default function RateCardEditor() {
     else toast.error(d.error || 'Could not save');
   }
 
+  // A published card is frozen; this copies it into a new draft version.
+  async function newVersion() {
+    setSaving(true);
+    const r = await fetch(`/api/admin/rate-cards/${card.id}/new-version`, { method: 'POST' });
+    const d = await r.json().catch(() => ({}));
+    setSaving(false);
+    if (r.ok) { toast.success(`Draft v${d.card.version} created. Edit it, then Publish.`); load(d.card.id); }
+    else toast.error(d.error || 'Could not create a new version');
+  }
+
   async function publish() {
     const r = await fetch(`/api/admin/rate-cards/${card.id}/publish`, { method: 'POST' });
     const d = await r.json().catch(() => ({}));
@@ -112,8 +122,11 @@ export default function RateCardEditor() {
         </div>
 
         {card.published && (
-          <div className="mb-6 rounded-md border border-sand bg-sand/20 p-3 text-sm text-sand-ink">
-            This card is live — quotes have been issued against it, so it is frozen. Changes here will be rejected until a new version is created.
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-sand bg-sand/20 p-3 text-sm text-sand-ink">
+            <span>This card is live. Quotes have been issued against it, so it is frozen. To change prices, create a new version, edit it, then publish it.</span>
+            <Button size="sm" disabled={saving} onClick={newVersion}>
+              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-1 h-4 w-4" />} Create new version
+            </Button>
           </div>
         )}
         {!card.published && !publishable && (
@@ -142,11 +155,23 @@ export default function RateCardEditor() {
                 <CardDescription>marketSource is internal only — stripped from every public response, never shown to a client or prospect.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                {card.concepts.map((c, i) => (
+                {card.concepts.map((c, i) => {
+                  const perProject = c.priceBasis === 'project';
+                  return (
                   <div key={i} className="grid grid-cols-2 gap-2 rounded-md border border-border p-3 sm:grid-cols-6">
                     <Field label="Label" className="sm:col-span-2"><input className={inputCls} value={c.label} onChange={e => patch(x => x.concepts[i].label = e.target.value)} /></Field>
-                    <Field label="B&N psf lo"><input className={inputCls} value={c.psfLo ?? ''} placeholder="Model B only" onChange={e => patch(x => x.concepts[i].psfLo = e.target.value || null)} /></Field>
-                    <Field label="B&N psf hi"><input className={inputCls} value={c.psfHi ?? ''} placeholder="Model B only" onChange={e => patch(x => x.concepts[i].psfHi = e.target.value || null)} /></Field>
+                    <Field label="Type">
+                      <select className={inputCls} value={c.segment === 'residential' ? 'residential' : 'commercial'} onChange={e => patch(x => { x.concepts[i].segment = e.target.value; if (e.target.value === 'residential') x.concepts[i].isFnb = false; })}>
+                        <option value="residential">Residential</option><option value="commercial">Commercial</option>
+                      </select>
+                    </Field>
+                    <Field label="Priced">
+                      <select className={inputCls} value={perProject ? 'project' : 'psf'} onChange={e => patch(x => x.concepts[i].priceBasis = e.target.value)}>
+                        <option value="psf">Per sq ft</option><option value="project">Per project</option>
+                      </select>
+                    </Field>
+                    <Field label={perProject ? 'B&N price from $' : 'B&N psf lo'}><input className={inputCls} value={c.psfLo ?? ''} placeholder="Model B only" onChange={e => patch(x => x.concepts[i].psfLo = e.target.value || null)} /></Field>
+                    <Field label={perProject ? 'B&N price to $' : 'B&N psf hi'}><input className={inputCls} value={c.psfHi ?? ''} placeholder={perProject ? 'Blank = “from” price' : 'Model B only'} onChange={e => patch(x => x.concepts[i].psfHi = e.target.value || null)} /></Field>
                     <Field label="Model">
                       <select className={inputCls} value={c.defaultModel} onChange={e => patch(x => x.concepts[i].defaultModel = e.target.value)}>
                         <option value="A">A</option><option value="B">B</option>
@@ -166,10 +191,16 @@ export default function RateCardEditor() {
                       <Button type="button" variant="ghost" size="sm" onClick={() => patch(x => x.concepts.splice(i, 1))}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   </div>
-                ))}
-                <Button type="button" variant="outline" size="sm" onClick={() => patch(x => x.concepts.push({ conceptKey: `concept_${x.concepts.length + 1}`, label: 'New concept', psfLo: '100.00', psfHi: '200.00', defaultModel: 'A', isFnb: false, marketLo: null, marketHi: null, marketSource: null, permitWkLo: null, permitWkHi: null, buildWkLo: null, buildWkHi: null, notes: null }))}>
-                  <Plus className="mr-1 h-4 w-4" /> Add concept
-                </Button>
+                  );
+                })}
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => patch(x => x.concepts.push({ conceptKey: `residential_${x.concepts.length + 1}`, label: 'New residential package', segment: 'residential', priceBasis: 'project', psfLo: '20000.00', psfHi: null, defaultModel: 'A', isFnb: false, marketLo: null, marketHi: null, marketSource: null, permitWkLo: null, permitWkHi: null, buildWkLo: null, buildWkHi: null, notes: null }))}>
+                    <Plus className="mr-1 h-4 w-4" /> Add residential
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => patch(x => x.concepts.push({ conceptKey: `concept_${x.concepts.length + 1}`, label: 'New commercial concept', segment: 'commercial', priceBasis: 'psf', psfLo: '100.00', psfHi: '200.00', defaultModel: 'A', isFnb: false, marketLo: null, marketHi: null, marketSource: null, permitWkLo: null, permitWkHi: null, buildWkLo: null, buildWkHi: null, notes: null }))}>
+                    <Plus className="mr-1 h-4 w-4" /> Add commercial
+                  </Button>
+                </div>
               </CardContent>
             </Card>
 
@@ -258,7 +289,11 @@ export default function RateCardEditor() {
               <CardContent className="space-y-3">
                 <Field label="Concept">
                   <select className={inputCls} value={input.conceptKey} onChange={e => setInput(i => ({ ...i, conceptKey: e.target.value }))}>
-                    {card.concepts.map(c => <option key={c.conceptKey} value={c.conceptKey}>{c.label}</option>)}
+                    {['residential', 'commercial'].map(seg => (
+                      <optgroup key={seg} label={seg === 'residential' ? 'Residential' : 'Commercial'}>
+                        {card.concepts.filter(c => (c.segment === 'residential' ? 'residential' : 'commercial') === seg).map(c => <option key={c.conceptKey} value={c.conceptKey}>{c.label}</option>)}
+                      </optgroup>
+                    ))}
                   </select>
                 </Field>
                 <div className="grid grid-cols-2 gap-2">
@@ -293,9 +328,9 @@ export default function RateCardEditor() {
                         {preview.disqualified && <Pill tone="problem">Disqualified</Pill>}
                       </div>
                       {preview.modelReason && <div className="text-xs text-muted-foreground">{preview.modelReason}</div>}
-                      <Figure size="md">{formatMoney(preview.totalLo, { cents: false })}–{formatMoney(preview.totalHi, { cents: false })}</Figure>
+                      <Figure size="md">{preview.openEnded ? `From ${formatMoney(preview.totalLo, { cents: false })}` : `${formatMoney(preview.totalLo, { cents: false })}–${formatMoney(preview.totalHi, { cents: false })}`}</Figure>
                       <div className="text-xs text-muted-foreground">
-                        psf {preview.psfLo}–{preview.psfHi} · construction {formatMoney(preview.constructionLo, { cents: false })}–{formatMoney(preview.constructionHi, { cents: false })} · contingency {formatMoney(preview.contingencyLo, { cents: false })}–{formatMoney(preview.contingencyHi, { cents: false })}
+                        {preview.priceBasis === 'project' ? 'per-project package (sqft, borough and condition not applied)' : `psf ${preview.psfLo}–${preview.psfHi}`} · construction {formatMoney(preview.constructionLo, { cents: false })}–{formatMoney(preview.constructionHi, { cents: false })} · contingency {formatMoney(preview.contingencyLo, { cents: false })}–{formatMoney(preview.contingencyHi, { cents: false })}
                       </div>
                       {preview.adders.length > 0 && (
                         <ul className="text-xs text-muted-foreground">
