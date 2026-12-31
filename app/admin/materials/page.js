@@ -28,7 +28,7 @@ export default function MaterialsPage() {
   const [pulls, setPulls] = useState(null);
   const [filter, setFilter] = useState('');
   const [open, setOpen] = useState({});
-  const [search, setSearch] = useState({ query: '', zip: '10463', maxItems: 20 });
+  const [search, setSearch] = useState({ query: '', storeId: '', maxItems: 24 });
   const [pulling, setPulling] = useState(false);
   const [quote, setQuote] = useState(emptyQuote());
   const [quotes, setQuotes] = useState([]);
@@ -109,7 +109,7 @@ export default function MaterialsPage() {
             <CardContent>
               <form onSubmit={runPull} className="grid gap-3 md:grid-cols-[1fr_120px_110px_auto] md:items-end">
                 <div><Label htmlFor="q">What are you pricing?</Label><Input id="q" className="mt-1.5" value={search.query} onChange={e => setSearch(s => ({ ...s, query: e.target.value }))} placeholder="36 inch bathroom vanity" required /></div>
-                <div><Label htmlFor="zip">Store ZIP</Label><Input id="zip" className="mt-1.5" inputMode="numeric" maxLength={5} value={search.zip} onChange={e => setSearch(s => ({ ...s, zip: e.target.value.replace(/\D/g, '') }))} /></div>
+                <div><Label htmlFor="store">Store # (optional)</Label><Input id="store" className="mt-1.5" inputMode="numeric" maxLength={5} placeholder="Online" value={search.storeId} onChange={e => setSearch(s => ({ ...s, storeId: e.target.value.replace(/\D/g, '') }))} /></div>
                 <div><Label htmlFor="max">Results</Label><Input id="max" className="mt-1.5" type="number" min={1} max={50} value={search.maxItems} onChange={e => setSearch(s => ({ ...s, maxItems: e.target.value }))} /></div>
                 <Button type="submit" disabled={pulling}>{pulling ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Pulling…</> : <><Search className="mr-2 h-4 w-4" /> Pull prices</>}</Button>
               </form>
@@ -137,7 +137,7 @@ export default function MaterialsPage() {
                         {open[p.id] ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />}
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-medium">“{p.query}” · {p.items.length} items</span>
-                          <span className="block text-xs text-muted-foreground">{p.pulledBy?.username || p.pulledBy?.name} · {when(p.pulledAt)}{p.zip ? ` · ZIP ${p.zip}` : ''}</span>
+                          <span className="block text-xs text-muted-foreground">{p.pulledBy?.username || p.pulledBy?.name} · {when(p.pulledAt)}{p.storeId ? ` · Store #${p.storeId}` : p.zip ? ` · ZIP ${p.zip}` : ''}</span>
                         </span>
                       </button>
                       {open[p.id] && (
