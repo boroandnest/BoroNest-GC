@@ -111,7 +111,9 @@ export const POST = route(async ({ request }) => {
       : null,
     status: 'captured',
     // Staff follow up on every saved quote; the inbox sorts by this date.
-    followUpAt: defaultFollowUp(), followUps: [],
+    // A custom-call request is due today; everything else next business day.
+    callRequested: body.wantsCall === true,
+    followUpAt: body.wantsCall === true ? new Date() : defaultFollowUp(), followUps: [],
     projectId: null,
     createdAt: new Date(), updatedAt: null
   };
@@ -136,7 +138,7 @@ export const POST = route(async ({ request }) => {
     publicRef: doc.publicRef, cta, result: projectPublic(serializeQuote(result)),
     attachments: doc.attachments.map(a => ({ purpose: a.purpose, filename: a.filename })),
     rendering: doc.rendering ? { free: doc.rendering.free, consultation: doc.rendering.consultation } : null,
-    layoutKey: doc.layoutKey, buildingEra: doc.buildingEra,
+    layoutKey: doc.layoutKey, buildingEra: doc.buildingEra, callRequested: doc.callRequested,
     property: property ? { address: property.listing?.address || property.typedAddress, photos: property.listing?.photos?.length || 0, usePhotos: property.usePhotos } : null,
     floorplansDropped: droppedPlans, floorplansLeft: Math.max(0, allowance.floorplansLeft - keptPlans)
   }, 201);

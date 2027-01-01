@@ -22,6 +22,7 @@ import PropertyLookup from '@/components/brand/property-lookup';
 import Receipt from '@/components/brand/receipt';
 import { useImageUpload } from '@/hooks/use-image-upload';
 import { BUILDING_ERAS, layoutOf } from '@/lib/quote/layouts';
+import { QUOTE_DISCLAIMER } from '@/lib/quote/disclaimer';
 
 const PLAN_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.heic,.dwg';
 const QUOTE_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.heic,.doc,.docx,.xls,.xlsx';
@@ -94,7 +95,7 @@ function Quote() {
   const [quote, setQuote] = useState(null);
   const [busy, setBusy] = useState(false);
   const [captured, setCaptured] = useState(null);
-  const [contact, setContact] = useState({ contactName: '', contactEmail: '', contactPhone: '', company: '', leaseStatus: '', targetOpen: '' });
+  const [contact, setContact] = useState({ contactName: '', contactEmail: '', contactPhone: '', company: '', leaseStatus: '', targetOpen: '', wantsCall: false });
   const [layoutKey, setLayoutKey] = useState(null);
   const [property, setProperty] = useState(null); // { id, listing, address } from /api/quote/property
   const [usePropertyPhotos, setUsePropertyPhotos] = useState(true);
@@ -240,6 +241,7 @@ function Quote() {
       ...(captured.buildingEra ? [{ id: 'era', name: `Building: ${BUILDING_ERAS[captured.buildingEra]}`, display: 'Noted' }] : []),
       ...sentPlans.map((a, i) => ({ id: `plan${i}`, name: 'Quote on your floorplan', description: a.filename, display: 'Received' })),
       ...sentQuotes.map((a, i) => ({ id: `cmp${i}`, name: 'Quote comparison', description: a.filename, display: 'Free' })),
+      ...(captured.callRequested ? [{ id: 'call-req', name: 'Custom call requested', description: 'We call within 2 business hours', display: 'Free' }] : []),
       ...(captured.rendering ? [
         { id: 'render', name: 'Rendering of the finished space', description: captured.rendering.free ? 'First request · our team designs it after review' : 'Additional rendering · priced before we start', display: captured.rendering.free ? 'Free' : 'Quoted separately' },
         ...(captured.rendering.consultation ? [{ id: 'call', name: 'Phone consultation', description: 'We walk you through the rendering and quote', display: 'Free' }] : [])
@@ -283,9 +285,10 @@ function Quote() {
                 metaRight={new Date().toLocaleDateString('en-US')}
                 items={items}
                 total={{ label: r?.priceBasis === 'project' ? 'Quoted price' : 'Quoted range', display: r?.noPublishedBand ? 'After walk-through' : range(r) }}
-                actionLabel="Book a walkthrough"
+                actionLabel="Book your on-site visit"
                 actionHref="/book-call"
-                footer="Quote based on what you sent. We confirm the final price after a walkthrough, with every allowance named."
+                disclaimer={QUOTE_DISCLAIMER}
+                footer={captured.callRequested ? 'We will call you within 2 business hours to talk through a custom scope.' : 'Need something custom? Reply to your quote email and we will call you.'}
               />
             </div>
           </div>
@@ -301,7 +304,7 @@ function Quote() {
         <div className="container max-w-6xl py-8 sm:py-12">
           <div className="text-xs uppercase tracking-[0.2em] text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>Published price guide</div>
           <h1 className="mt-1 font-[900] tracking-tight" style={{ fontFamily: 'var(--font-archivo)', fontSize: 'clamp(28px, 4vw, 44px)' }}>What will your project cost?</h1>
-          <p className="mt-2 text-sm text-[var(--d-mist)]">An order-of-magnitude range, free, before you give us anything. See it first — decide if it's worth a call after.</p>
+          <p className="mt-2 text-sm text-[var(--d-mist)]">Pick a package and get an instant quote, free, before you give us anything. Priced for mid-tier finishes; your price is locked in at the on-site visit.</p>
 
           <div className="mt-10 grid gap-8 lg:grid-cols-[1fr,380px]">
             {/* Inputs — four labeled sections, one continuous scroll. */}
@@ -510,6 +513,12 @@ function Quote() {
                     total={{ label: result.priceBasis === 'project' ? 'Quoted price' : 'Quoted range', display: result.noPublishedBand ? 'After walk-through' : range(result) }}
                     actionLabel="Save & email this quote"
                     actionHref="#save-quote"
+                    secondaryLabel="Request a custom call"
+                    onSecondary={() => {
+                      setContact(c => ({ ...c, wantsCall: true }));
+                      document.getElementById('save-quote')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    disclaimer={QUOTE_DISCLAIMER}
                     footer="Floorplans and photos are optional. They tighten the number; you don't need them to get a quote."
                   />
                 </div>
@@ -569,16 +578,20 @@ function Quote() {
               {result && (
                 <form id="save-quote" onSubmit={saveQuote} className="mt-6 scroll-mt-24 space-y-3 rounded-xl border border-[var(--d-hair)] bg-[var(--d-forest-2)] p-6">
                   <div className="text-xs uppercase tracking-[0.2em] text-[var(--d-brick-lo)]" style={{ fontFamily: 'var(--font-plex-mono)' }}>5 · Save your quote (optional)</div>
-                  <p className="text-xs text-[var(--d-sage)]">Your quote is above. Add your details if you want it emailed with a quote number and a call from us within 2 business hours.</p>
+                  <p className="text-xs text-[var(--d-sage)]">Your quote is above. Add your details to get it emailed with a quote number. Your price is locked in at the on-site visit.</p>
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border-2 border-[var(--d-ivory)]/35 p-3 text-sm">
+                    <input type="checkbox" checked={contact.wantsCall} onChange={e => setContact(c => ({ ...c, wantsCall: e.target.checked }))} className="mt-0.5 h-4 w-4 accent-[var(--d-brick)]" />
+                    <span><span className="font-semibold text-[var(--d-ivory)]">Request a custom call</span><span className="block text-xs text-[var(--d-sage)]">For a scope the packages don't cover. We call within 2 business hours.</span></span>
+                  </label>
                   {(plans.length > 0 || quotesHeld.length > 0 || wantsRendering) && (
                     <p className="text-xs text-[var(--d-mist)]">Sending with it: {[plans.length && `${plans.length} floorplan${plans.length > 1 ? 's' : ''}`, quotesHeld.length && `${quotesHeld.length} quote${quotesHeld.length > 1 ? 's' : ''} to compare`, wantsRendering && 'a rendering request'].filter(Boolean).join(', ')}.</p>
                   )}
                   <TextField label="Name" required value={contact.contactName} onChange={v => setContact(c => ({ ...c, contactName: v }))} />
                   <TextField label="Email" type="email" value={contact.contactEmail} onChange={v => setContact(c => ({ ...c, contactEmail: v }))} />
-                  <TextField label="Phone" value={contact.contactPhone} onChange={v => setContact(c => ({ ...c, contactPhone: v }))} />
+                  <TextField label={contact.wantsCall ? 'Phone (so we can call you)' : 'Phone'} required={contact.wantsCall} value={contact.contactPhone} onChange={v => setContact(c => ({ ...c, contactPhone: v }))} />
                   <TextField label="Company (optional)" value={contact.company} onChange={v => setContact(c => ({ ...c, company: v }))} />
                   <button type="submit" disabled={busy} className="flex h-12 w-full items-center justify-center rounded-full bg-[var(--d-brick)] text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60">
-                    {(busy || stillUploading) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {stillUploading ? 'Finishing uploads…' : 'Send me the breakdown'}
+                    {(busy || stillUploading) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {stillUploading ? 'Finishing uploads…' : contact.wantsCall ? 'Save my quote & request a call' : 'Send me the breakdown'}
                   </button>
                 </form>
               )}

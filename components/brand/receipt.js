@@ -34,6 +34,10 @@ export default function Receipt({
   stampLabel = 'SAVED',
   successMessage = 'Saved. We will be in touch within 2 business hours.',
   footer,
+  disclaimer,
+  secondaryLabel,
+  secondaryHref,
+  onSecondary,
   className = '',
   style
 }) {
@@ -98,6 +102,12 @@ export default function Receipt({
             {status === 'done' && <><strong className="bn-stamp">{stampLabel}</strong><span>{successMessage}</span></>}
             {status === 'error' && 'That didn’t go through. Please try again.'}
           </div>
+          {secondaryLabel && status !== 'done' && (
+            secondaryHref
+              ? <a className="bn-second" href={secondaryHref}>{secondaryLabel}</a>
+              : <button type="button" className="bn-second" onClick={onSecondary}>{secondaryLabel}</button>
+          )}
+          {disclaimer && <p className="bn-disclaimer" role="note">{disclaimer}</p>}
           {footer && <p className="bn-foot">{footer}</p>}
         </article>
       </div>
@@ -143,12 +153,16 @@ const styles = `
 .bn-status:empty{margin:0;min-height:0}
 .bn-stamp{display:table;margin:0 auto 6px;padding:4px 10px 3px 13px;border:2px solid currentColor;border-radius:3px;color:var(--bn-brick);font:900 26px/1 Arial,sans-serif;letter-spacing:3px;transform:rotate(-4deg)}
 .bn-status{font-size:11px;line-height:1.5;text-align:center;min-height:24px;margin:9px 0 10px;letter-spacing:.5px}
+.bn-second{font-family:inherit;font-size:12px;display:block;text-align:center;width:100%;margin-top:8px;border:2px solid var(--bn-ink);border-radius:5px;padding:12px 16px;color:var(--bn-ink);background:transparent;cursor:pointer;text-decoration:none}
+.bn-second:hover{background:rgba(18,50,44,.06)}
+.bn-second:focus-visible{outline:3px solid var(--bn-brick);outline-offset:4px}
+.bn-disclaimer{margin:12px 0 0;padding:8px 10px;border:1px dashed #9a948f;border-radius:4px;font-size:10px;line-height:1.5;color:#4f4a47;text-align:left}
 .bn-foot{margin:8px 0 0;font-size:10px;line-height:1.5;color:#77716f;text-align:center}
 .bn-reprint{display:block;margin:0 auto;border:0;background:transparent;color:var(--d-mist,#CFE0D8);font:10px 'Courier New',monospace;letter-spacing:1px;cursor:pointer;padding:9px 12px}
 .bn-reprint span{font-size:16px;vertical-align:-1px;margin-right:5px}
 .bn-reprint:disabled{opacity:.5;cursor:default}
 @media(hover:hover) and (pointer:fine){.bn-pay:hover:not(:disabled){background:#b9441f}.bn-reprint:hover{color:white}}
 @media(prefers-reduced-motion:reduce){.bn-paper{animation:none}.bn-pay{transition:none}}
-@media print{.bn-printer,.bn-reprint,.bn-pay{display:none}.bn-feed{margin:0;width:100%;filter:none}.bn-paper{animation:none}}
+@media print{.bn-printer,.bn-reprint,.bn-pay,.bn-second{display:none}.bn-feed{margin:0;width:100%;filter:none}.bn-paper{animation:none}}
 @media(max-width:420px){.bn-feed{width:88%}.bn-paper{padding-inline:17px}.bn-product{font-size:12px}.bn-price{font-size:11px}}
 `;

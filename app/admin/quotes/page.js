@@ -15,6 +15,7 @@ import EmptyState from '@/components/brand/empty-state';
 import { LayoutPlan } from '@/components/brand/floorplan-picker';
 import { ATTACHMENT_PURPOSES, BUILDING_ERAS, layoutOf } from '@/lib/quote/layouts';
 import { formatMoney } from '@/lib/format';
+import { QUOTE_DISCLAIMER } from '@/lib/quote/disclaimer';
 
 const STATUS_LABELS = { captured: 'New', contacted: 'Contacted', walkthrough: 'Walkthrough booked', won: 'Won', lost: 'Lost' };
 const RENDER_LABELS = { requested: 'Requested', in_progress: 'In progress', sent: 'Sent' };
@@ -106,6 +107,7 @@ export default function QuoteRequestsPage() {
                       <Tag>{STATUS_LABELS[x.status] || x.status}</Tag>
                       {x.rendering?.requested && <Tag tone="brick">Rendering · {RENDER_LABELS[x.rendering.status] || 'Requested'}</Tag>}
                       {x.attachments?.length > 0 && <Tag>{x.attachments.length} file{x.attachments.length > 1 ? 's' : ''}</Tag>}
+                      {x.callRequested && <Tag tone="brick">Call requested</Tag>}
                       {x.property && <Tag tone="brick">Buying</Tag>}
                       {x.layoutKey && <Tag>{layoutOf(x.layoutKey)?.label}</Tag>}
                       {followUpState(x) && <Tag tone={followUpState(x).tone}>{followUpState(x).label}</Tag>}
@@ -191,6 +193,7 @@ function Detail({ q, onPatch }) {
   const layout = layoutOf(q.layoutKey);
   const items = [
     { id: 'pkg', name: titleCase(q.conceptKey) || 'Project', description: [q.serviceTierKey, q.sqft ? `${Number(q.sqft).toLocaleString()} sf` : null, q.borough === 'manhattan' ? 'Manhattan' : q.borough === 'outer' ? 'Outer borough' : null].filter(Boolean).join(' · '), display: range(q.result) },
+    ...(q.callRequested ? [{ id: 'call-req', name: 'Custom call requested', display: 'Call them' }] : []),
     ...(q.property ? [{ id: 'property', name: 'Property they are buying', description: q.property.listing?.address || q.property.typedAddress, display: q.property.listing?.photos?.length ? `${q.property.listing.photos.length} photos` : 'Not found' }] : []),
     ...(layout ? [{ id: 'layout', name: `Layout: ${layout.label}`, description: layout.sqft, display: 'Noted' }] : []),
     ...(q.buildingEra ? [{ id: 'era', name: `Building: ${BUILDING_ERAS[q.buildingEra]}`, display: 'Noted' }] : []),
@@ -207,6 +210,7 @@ function Detail({ q, onPatch }) {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold">{q.contactName}</h2>
+              {q.callRequested && <p className="mt-1 inline-block rounded-full bg-[var(--d-brick)] px-2.5 py-0.5 text-xs font-semibold text-white">Asked for a custom call</p>}
               {q.company && <div className="text-sm text-muted-foreground">{q.company}</div>}
               <div className="mt-2 flex flex-wrap gap-3 text-sm">
                 {q.contactEmail && <a href={`mailto:${q.contactEmail}?subject=Your Boro%26Nest estimate ${q.publicRef}`} className="inline-flex items-center gap-1 underline"><Mail className="h-3.5 w-3.5" />{q.contactEmail}</a>}
@@ -269,6 +273,7 @@ function Detail({ q, onPatch }) {
 
       <Receipt reference={q.publicRef} refLabel="QUOTE" kicker="their quote" metaRight={new Date(q.createdAt).toLocaleDateString('en-US')} items={items}
         total={{ label: q.result?.priceBasis === 'project' ? 'Quoted price' : 'Quoted range', display: range(q.result) }}
+        disclaimer={QUOTE_DISCLAIMER}
         footer="The quote this customer saw on the price guide." />
     </div>
   );
