@@ -18,7 +18,7 @@ import { Loader2 } from 'lucide-react';
 // without revenue. These are the only console pages they may open; anything
 // else (rate card, templates, settings, milestones/payments, team admin)
 // sends them back to the console. The APIs enforce the same line server-side.
-const TEAM_PATHS = [/^\/admin\/?$/, /^\/admin\/insurance(\/|$)/, /^\/admin\/buildings(\/|$)/, /^\/admin\/materials(\/|$)/];
+const TEAM_PATHS = [/^\/admin\/?$/, /^\/admin\/insurance(\/|$)/, /^\/admin\/buildings(\/|$)/, /^\/admin\/materials(\/|$)/, /^\/admin\/market(\/|$)/];
 const teamMayOpen = (path) => TEAM_PATHS.some(rx => rx.test(path));
 
 export default function AdminLayout({ children }) {

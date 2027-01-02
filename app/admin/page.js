@@ -33,7 +33,9 @@ const AREAS = [
   { href: '/admin/settings', label: 'Site settings' },
   { href: '/admin/team', label: 'Team access' },
   { href: '/admin/materials', label: 'Materials & pricing' },
-  { href: '/admin/quotes', label: 'Quote requests' }
+  { href: '/admin/quotes', label: 'Quote requests' },
+  { href: '/admin/nest', label: "Nest's to-do" },
+  { href: '/admin/market', label: 'Market rates (internal)' }
 ];
 
 // The "Create new" menu (staff only).
@@ -49,7 +51,7 @@ const CREATE_ITEMS = [
 // The console renders figures; it never computes them. Every number below
 // arrives from /api/admin/console as a string the server already rounded.
 // Console areas a team member may open (mirrors app/admin/layout.js TEAM_PATHS).
-const TEAM_AREAS = ['/admin/insurance', '/admin/buildings', '/admin/materials'];
+const TEAM_AREAS = ['/admin/insurance', '/admin/buildings', '/admin/materials', '/admin/market'];
 
 export default function AdminPage() {
   const router = useRouter();

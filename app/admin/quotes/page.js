@@ -129,6 +129,75 @@ function Tag({ children, tone }) {
   return <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${tone === 'brick' ? 'bg-[var(--d-brick)]/20 text-[var(--d-brick-lo)]' : 'bg-white/10 text-[var(--d-mist)]'}`}>{children}</span>;
 }
 
+// Private Quote Check: the homeowner's own bids vs ours. Contractor names
+// stay here; the homeowner's link shows "Other bid A / B".
+function QuoteCheckEditor({ q }) {
+  const init = q.quoteCheck || {};
+  const [bnTotal, setBnTotal] = useState(init.bnTotal ?? (q.result?.totalLo ? Math.round(Number(q.result.totalLo)) : ''));
+  const [label, setLabel] = useState(init.projectLabel || (q.conceptKey?.includes('bath') ? 'bathroom' : q.conceptKey?.includes('kitchen') ? 'kitchen' : 'project'));
+  const [bids, setBids] = useState(init.bids?.length ? init.bids.map(b => ({ ...b })) : [{ total: '', internalName: '' }]);
+  const [items, setItems] = useState((init.openItems || ['Tile and fixture allowances', 'Building fees and filings', 'Hidden plumbing repairs']).join('\n'));
+  const [matched, setMatched] = useState(init.status === 'matched');
+  const [token, setToken] = useState(init.shareToken || null);
+  const [busy, setBusy] = useState(false);
+  const field = 'rounded-md border-2 border-[var(--d-ivory)]/45 bg-[var(--d-forest)] px-2 py-1.5 text-sm text-[var(--d-ivory)]';
+  const openItems = items.split('\n').map(x => x.trim()).filter(Boolean);
+  const link = token && typeof window !== 'undefined' ? `${window.location.origin}/quote-check/${token}` : null;
+
+  async function save(extra = {}) {
+    setBusy(true);
+    const r = await fetch(`/api/admin/quotes/${q.id}/quote-check`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectLabel: label, bnTotal, bids, openItems: matched ? [] : openItems, status: matched ? 'matched' : 'open', ...extra })
+    });
+    const d = await r.json().catch(() => ({}));
+    setBusy(false);
+    if (!r.ok) { toast.error(d.error || 'Could not save'); return; }
+    setToken(d.quote.quoteCheck?.shareToken || null);
+    toast.success(extra.share ? 'Saved. Private link ready.' : 'Saved');
+  }
+
+  return (
+    <section className="rounded-xl border-2 border-[var(--d-ivory)]/25 bg-[var(--d-forest-2)] p-5">
+      <h3 className="text-sm font-semibold">Quote Check (private bid comparison)</h3>
+      <p className="mt-1 text-xs text-muted-foreground">The homeowner sees our total, their bids as "Other bid A, B…", and what still needs matching. Contractor names stay here.</p>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <label className="text-xs text-muted-foreground">Title: "Your ___ bids"<input value={label} onChange={e => setLabel(e.target.value)} maxLength={60} className={`mt-1 block w-full ${field}`} /></label>
+        <label className="text-xs text-muted-foreground">Boro&amp;Nest total ($)<input inputMode="numeric" value={bnTotal} onChange={e => setBnTotal(e.target.value)} className={`mt-1 block w-full ${field}`} /></label>
+      </div>
+      <div className="mt-3 space-y-2">
+        {bids.map((b, i) => (
+          <div key={i} className="grid grid-cols-[80px,minmax(0,1fr),auto] items-center gap-2 sm:grid-cols-[80px,minmax(0,1fr),minmax(0,1fr),auto]">
+            <span className="text-xs text-muted-foreground">Other bid {'ABCDEF'[i]}</span>
+            <input aria-label={`Bid ${'ABCDEF'[i]} total`} placeholder="Total $" inputMode="numeric" value={b.total ?? ''} onChange={e => setBids(l => l.map((x, j) => (j === i ? { ...x, total: e.target.value } : x)))} className={field} />
+            <input aria-label={`Bid ${'ABCDEF'[i]} contractor (internal)`} placeholder="Contractor (internal only)" value={b.internalName ?? ''} onChange={e => setBids(l => l.map((x, j) => (j === i ? { ...x, internalName: e.target.value } : x)))} className={`${field} order-last col-span-2 col-start-2 sm:order-none sm:col-span-1 sm:col-start-auto`} />
+            <button type="button" onClick={() => setBids(l => l.filter((_, j) => j !== i))} aria-label={`Remove bid ${'ABCDEF'[i]}`} className="px-2 text-muted-foreground hover:text-[var(--d-ivory)]">×</button>
+          </div>
+        ))}
+        {bids.length < 6 && <button type="button" onClick={() => setBids(l => [...l, { total: '', internalName: '' }])} className="text-xs font-semibold text-[var(--d-mist)] underline">Add a bid</button>}
+      </div>
+      <label className="mt-3 block text-xs text-muted-foreground">What still needs matching (one per line)
+        <textarea rows={3} value={items} onChange={e => setItems(e.target.value)} disabled={matched} className={`mt-1 block w-full ${field} disabled:opacity-50`} />
+      </label>
+      <label className="mt-2 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={matched} onChange={e => setMatched(e.target.checked)} className="h-4 w-4 accent-[var(--d-brick)]" />
+        Scope is matched: show the homeowner the dollar gap
+      </label>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={() => save()} disabled={busy}>Save</Button>
+        <Button size="sm" variant="outline" onClick={() => save({ share: true })} disabled={busy}>{token ? 'Save & keep link' : 'Save & create private link'}</Button>
+        {token && <Button size="sm" variant="outline" onClick={() => save({ revoke: true })} disabled={busy}>Turn off link</Button>}
+      </div>
+      {link && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+          <a href={link} target="_blank" rel="noreferrer" className="truncate underline">{link}</a>
+          <button type="button" onClick={() => { navigator.clipboard?.writeText(link); toast.success('Link copied'); }} className="rounded border border-[var(--d-hair)] px-2 py-0.5">Copy</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function FollowUp({ q, onPatch }) {
   const [method, setMethod] = useState('call');
   const [note, setNote] = useState('');
@@ -227,6 +296,8 @@ function Detail({ q, onPatch }) {
         </section>
 
         <FollowUp q={q} onPatch={onPatch} />
+
+        <QuoteCheckEditor q={q} />
 
         {q.property && <PropertyPanel p={q.property} />}
 

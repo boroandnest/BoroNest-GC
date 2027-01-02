@@ -10,6 +10,7 @@ on:
     - cron: '17 9 * * *'     # 05:17 New York (EDT) — COI expiry sweep
     - cron: '*/15 * * * *'   # milestone release (idempotent; safe to overlap)
     - cron: '41 10 * * *'    # 06:41 New York (EDT) — retainer periods + guarantee close
+    - cron: '23 12 * * 1-5'  # 08:23 New York (EDT), weekdays — Nest plans reminders
   workflow_dispatch:
     inputs:
       job:
@@ -17,7 +18,7 @@ on:
         required: true
         default: coi-sweep
         type: choice
-        options: [coi-sweep, release-milestones, retainers]
+        options: [coi-sweep, release-milestones, retainers, nest-plan]
 
 permissions: {}
 
@@ -32,6 +33,7 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "job=${{ inputs.job }}" >> "$GITHUB_OUTPUT"
           elif [ "${{ github.event.schedule }}" = "*/15 * * * *" ]; then echo "job=release-milestones" >> "$GITHUB_OUTPUT"
           elif [ "${{ github.event.schedule }}" = "41 10 * * *" ]; then echo "job=retainers" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "23 12 * * 1-5" ]; then echo "job=nest-plan" >> "$GITHUB_OUTPUT"
           else echo "job=coi-sweep" >> "$GITHUB_OUTPUT"; fi
       - name: Call endpoint
         env:
